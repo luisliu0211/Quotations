@@ -1,0 +1,699 @@
+/**
+ * Google 試算表版本 GAS API (紗支報價組合平鋪版)
+ */
+
+const SPREADSHEET_ID = SpreadsheetApp.getActiveSpreadsheet().getId(); 
+const QUOTE_SHEET = "報價清單";
+const YARN_SHEET = "紗價資料庫";
+const CLIENT_SHEET = "客戶資料庫";
+const MACHINE_SHEET = "機台資料庫";
+const LEADS_SHEET = "展覽需求採集";
+
+/**
+ * 初始化試算表結構與分頁
+ */
+function initSheet() {
+  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  
+  // 1. 修復報價清單
+  let qSheet = ss.getSheetByName(QUOTE_SHEET) || ss.insertSheet(QUOTE_SHEET);
+  const qHeaders = [
+    "ID", "單號", "日期", "報價類型", "季節", "組別", "客戶名稱", "品牌", "廠內布號", "客戶布號", "廠內卡號", "品名", "幅寬", "克重", 
+    "碼重", "成分", "紗1規格", "比例1", "幣別1", "單價1", "紗2規格", "比例2", "幣別2", "單價2", 
+    "紗3規格", "比例3", "幣別3", "單價3", "紗4規格", "比例4", "幣別4", "單價4", "紗5規格", "比例5", "幣別5", "單價5",
+    "織造工繳", "一般加工", "特殊加工", "染工工繳", "總損耗", 
+    "胚布成本", "染整總成本", "行政費用", "測試費用", "運輸費用", "匯率", "利潤%", "總成本_KG", "總成本_Y", "報價_Y", "報價_M", "業務備註", "圖片", "英文品名", "原始JSON"
+  ];
+  if (qSheet.getMaxColumns() < qHeaders.length) {
+      qSheet.insertColumnsAfter(qSheet.getMaxColumns(), qHeaders.length - qSheet.getMaxColumns());
+  }
+  qSheet.getRange(1, 1, 1, qHeaders.length).setValues([qHeaders]).setFontWeight("bold").setBackground("#d9ead3");
+  if (qSheet.getFrozenRows() === 0) qSheet.setFrozenRows(1);
+
+  // 2. 修復紗價資料庫 (改為：一列代表一個「報價組合」，並重複規格資訊)
+  const yarnHeaders = ["規格名稱", "成分1", "比例1", "成分2", "比例2", "成分3", "比例3", "廠牌供應商", "產地", "幣別", "單價", "日期", "報價備註", "紗支ID", "組合ID", "完整規格數據(JSON)"];
+  let ySheet = ss.getSheetByName(YARN_SHEET) || ss.insertSheet(YARN_SHEET);
+  ySheet.getRange(1, 1, 1, yarnHeaders.length).setValues([yarnHeaders]).setFontWeight("bold").setBackground("#fff2cc");
+  
+  const clientHeaders = ["客戶代碼", "組別", "品牌", "更新日期", "備註", "原始JSON"];
+  let cSheet = ss.getSheetByName(CLIENT_SHEET) || ss.insertSheet(CLIENT_SHEET);
+  cSheet.getRange(1, 1, 1, clientHeaders.length).setValues([clientHeaders]).setFontWeight("bold").setBackground("#fff2cc");
+
+  const machineHeaders = ["機台ID", "種類", "規格", "工繳價格", "日產能", "日期", "備註", "原始JSON"];
+  let mSheet = ss.getSheetByName(MACHINE_SHEET) || ss.insertSheet(MACHINE_SHEET);
+  mSheet.getRange(1, 1, 1, machineHeaders.length).setValues([machineHeaders]).setFontWeight("bold").setBackground("#fff2cc");
+}
+
+function doPost(e) {
+  try {
+    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    if (!ss.getSheetByName(QUOTE_SHEET)) initSheet();
+    
+    if (!e.postData || !e.postData.contents) throw new Error("無內容");
+    const contents = JSON.parse(e.postData.contents);
+    const action = contents.action;
+
+    // --- 儲存資料庫設定 ---
+    if (action === "save_db") {
+      const dbType = contents.dbType;
+      const data = contents.data; 
+      let sheetName = (dbType === "yarn" ? YARN_SHEET : (dbType === "client" ? CLIENT_SHEET : MACHINE_SHEET));
+      let sheet = ss.getSheetByName(sheetName);
+      
+      sheet.clearContents();
+      
+      if (dbType === "yarn") {
+        const h = ["規格名稱", "成分1", "比例1", "成分2", "比例2", "成分3", "比例3", "廠牌供應商", "產地", "幣別", "單價", "日期", "報價備註", "紗支ID", "組合ID", "完整規格數據(JSON)"];
+        sheet.appendRow(h);
+        data.forEach(y => {
+          // 針對每一個報價歷史紀錄，都產生一列
+          if (y.price_history && y.price_history.length > 0) {
+            y.price_history.forEach(ph => {
+              const rowData = [y.spec];
+              for(let i=0; i<3; i++) {
+                rowData.push(y.components[i] ? y.components[i].name : "");
+                rowData.push(y.components[i] ? y.components[i].ratio : "");
+              }
+              rowData.push(ph.supplier, ph.origin, ph.currency, ph.price, ph.date, ph.note || "", y.id, ph.history_id, JSON.stringify(y));
+              sheet.appendRow(rowData);
+            });
+          } else {
+            // 如果只有規格還沒報價
+            const rowData = [y.spec];
+            for(let i=0; i<3; i++) {
+              rowData.push(y.components[i] ? y.components[i].name : "");
+              rowData.push(y.components[i] ? y.components[i].ratio : "");
+            }
+            rowData.push("-", "-", "-", 0, "-", "無報價紀錄", y.id, "-", JSON.stringify(y));
+            sheet.appendRow(rowData);
+          }
+        });
+      } else if (dbType === "client") {
+        sheet.appendRow(["客戶代碼", "組別", "品牌", "更新日期", "備註", "原始JSON"]);
+        data.forEach(c => {
+          sheet.appendRow([c.code || c.id, c.group, c.brand, c.date, c.note, JSON.stringify(c)]);
+        });
+      } else if (dbType === "machine") {
+        sheet.appendRow(["機台ID", "種類", "規格", "工繳價格", "日產能", "日期", "備註", "原始JSON"]);
+        data.forEach(m => {
+          sheet.appendRow([m.id, m.type, m.spec, m.fee, m.capa, m.date, m.note, JSON.stringify(m)]);
+        });
+      }
+      sheet.getRange(1, 1, 1, sheet.getLastColumn()).setFontWeight("bold").setBackground("#fff2cc");
+      return createResponse({ status: "Success", message: dbType + " DB Saved" });
+    }
+
+    // --- 模式：儲存/更新報價單 (僅在 action 為 create 或 update 時執行) ---
+    if (action === "create" || action === "update") {
+      const qSheet = ss.getSheetByName(QUOTE_SHEET);
+      const fileId = contents.fileId || ("Q" + new Date().getTime());
+      const actionType = action; // "create" or "update"
+      
+      const row = createFlattenedRow(fileId, contents);
+
+      if (actionType === "update" && contents.fileId) {
+        const data = qSheet.getDataRange().getValues();
+        let updated = false;
+        for (let i = 1; i < data.length; i++) {
+          if (data[i][0] === fileId) {
+            qSheet.getRange(i + 1, 1, 1, row.length).setValues([row]);
+            updated = true;
+            break;
+          }
+        }
+        if (!updated) qSheet.appendRow(row);
+      } else {
+        qSheet.appendRow(row);
+      }
+      return createResponse({ status: "Success", id: fileId });
+    }
+
+    // --- 模式：展覽需求採集 (Lead Capture) ---
+    if (action === "lead_capture") {
+      const lSheetName = LEADS_SHEET;
+      let lSheet = ss.getSheetByName(lSheetName);
+      if (!lSheet) {
+        lSheet = ss.insertSheet(lSheetName);
+      }
+      
+      // 如果試算表是空的，自動補回表頭 (依需求自動修復)
+      if (lSheet.getLastRow() === 0) {
+        lSheet.appendRow(["時間", "客戶姓名", "電子郵件", "需求標籤", "布種名稱", "廠內布號", "廠內卡號", "布種分類", "幅寬", "克重", "成分", "需求類型", "調樣數量", "圖片連結", "Email 狀態"]);
+        lSheet.getRange(1, 1, 1, 15).setFontWeight("bold").setBackground("#cfe2f3");
+      }
+      
+      const user = contents.userData || {};
+      const items = contents.cart || [];
+      const timestamp = new Date();
+      
+      console.log("Lead Capture Received:", contents);
+      let emailTableRows = "";
+      items.forEach(item => {
+        const type = item.type || "詢價";
+        const qty = item.qty || (type.indexOf("調樣") !== -1 ? 1 : "");
+        let typeDisplay = "Inquiry";
+        if (type.indexOf("調樣") !== -1) {
+          typeDisplay = `Inquiry + Sample (${qty} pcs)`;
+        }
+
+        emailTableRows += `
+          <tr>
+            <td style="border: 1px solid #ddd; padding: 8px; font-size: 11px;"><b>${item.fabricCode || '-' }</b><br><small>${item.cardCode || '-'}</small></td>
+            <td style="border: 1px solid #ddd; padding: 8px; font-size: 11px;"><b>${item.nameEn || item.name}</b></td>
+            <td style="border: 1px solid #ddd; padding: 8px; font-size: 11px;">${item.width}" x ${item.gsm}gsm</td>
+            <td style="border: 1px solid #ddd; padding: 8px; font-size: 11px;">${item.composition || '-'}</td>
+            <td style="border: 1px solid #ddd; padding: 8px; font-size: 11px; color: ${type.indexOf("調樣") !== -1 ? '#2563eb' : '#333'}; font-weight: bold;">${typeDisplay}</td>
+          </tr>`;
+      });
+
+      let emailStatus = "尚未寄送";
+      const remainingQuota = MailApp.getRemainingDailyQuota();
+      console.log("Remaining Daily Email Quota:", remainingQuota);
+
+      // --- 寄送 Email 通知 (回退至 MailApp 以相容無 Gmail 帳號) ---
+      if (user.email && items.length > 0) {
+        const targetEmail = user.email.trim();
+        try {
+          const subject = `[HugeRock] Sample Request Confirmation`;
+          const body = `
+            <div style="font-family: Arial, sans-serif; color: #333;">
+              <p>Dear ${user.name},</p>
+              <p>Thank you for visiting us at the exhibition. We have received your request for the following fabric items:</p>
+              <table style="border-collapse: collapse; width: 100%; font-size: 12px; margin-top: 20px;">
+                <thead>
+                  <tr style="background-color: #f2f2f2;">
+                    <th style="border: 1px solid #ddd; padding: 8px; text-align: left;">Item</th>
+                    <th style="border: 1px solid #ddd; padding: 8px; text-align: left;">Fabric Description</th>
+                    <th style="border: 1px solid #ddd; padding: 8px; text-align: left;">Spec</th>
+                    <th style="border: 1px solid #ddd; padding: 8px; text-align: left;">Composition</th>
+                    <th style="border: 1px solid #ddd; padding: 8px; text-align: left;">Requirement</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${emailTableRows}
+                </tbody>
+              </table>
+              <p style="margin-top: 20px;">Our representative will contact you shortly with more information. If you have any questions, please feel free to reply to this email.</p>
+              <br>
+              <p>Best Regards,<br><b>HugeRock Sales Team</b></p>
+            </div>`;
+          
+          MailApp.sendEmail({
+            to: targetEmail,
+            subject: subject,
+            htmlBody: body
+          });
+          emailStatus = "已寄送";
+          console.log("Email sent successfully to: " + targetEmail);
+        } catch (err) {
+          emailStatus = "寄送失敗: " + err;
+          console.error("Email 寄送失敗 (" + targetEmail + "): " + err);
+        }
+      } else {
+        console.warn("Skipping email: No email provided or cart empty. Email:", user.email);
+        emailStatus = user.email ? "清單為空未寄送" : "無 Email 未寄送";
+      }
+
+      items.forEach(item => {
+        const type = item.type || "詢價";
+        const qty = item.qty || (type === "調樣" ? 1 : "");
+        lSheet.appendRow([
+          timestamp,
+          user.name || "",
+          user.email || "",
+          (user.tags || []).join(", "),
+          item.name || "",
+          item.fabricCode || "",
+          item.cardCode || "",
+          item.catalog || "",
+          item.width || "",
+          item.gsm || "",
+          item.composition || "",
+          type,
+          qty,
+          item.screenshot || "",
+          emailStatus
+        ]);
+      });
+      
+      return createResponse({ status: "Success", count: items.length });
+    }
+
+    // --- 模式：將選取的報價單同步至特定的外部試算表 ---
+    if (action === "batch_export_to_sheet") {
+      const targetSsId = contents.sheetId; // 由前端 prompt 輸入
+      const ids = contents.ids; // [id1, id2...]
+      if (!targetSsId || !ids || ids.length === 0) throw new Error("缺少目標 ID 或報價單 ID");
+      
+      const targetSs = SpreadsheetApp.openById(targetSsId);
+      let targetSheet = targetSs.getSheetByName(QUOTE_SHEET);
+      
+      // 如果目標試算表沒有「報價清單」，則初始化一個
+      if (!targetSheet) {
+          targetSheet = targetSs.insertSheet(QUOTE_SHEET);
+          const qHeaders = [
+            "ID", "單號", "日期", "報價類型", "季節", "組別", "客戶名稱", "品牌", "廠內布號", "客戶布號", "廠內卡號", "品名", "幅寬", "克重", 
+            "碼重", "成分", "紗1規格", "比例1", "幣別1", "單價1", "紗2規格", "比例2", "幣別2", "單價2", 
+            "紗3規格", "比例3", "幣別3", "單價3", "紗4規格", "比例4", "幣別4", "單價4", "紗5規格", "比例5", "幣別5", "單價5",
+            "織造工繳", "一般加工", "特殊加工", "染工工繳", "總損耗", 
+            "胚布成本", "染整總成本", "行政費用", "測試費用", "運輸費用", "匯率", "利潤%", "總成本_KG", "總成本_Y", "報價_Y", "報價_M", "業務備註", "圖片", "原始JSON"
+          ];
+          targetSheet.appendRow(qHeaders);
+          targetSheet.getRange(1, 1, 1, qHeaders.length).setFontWeight("bold").setBackground("#d9ead3");
+      }
+
+      const qSheet = ss.getSheetByName(QUOTE_SHEET);
+      const sourceData = qSheet.getDataRange().getValues();
+      let count = 0;
+      
+      ids.forEach(id => {
+        const row = sourceData.find(r => r[0] === id);
+        if (row) {
+          // 在目標表檢查是否已存在 (避免重複)
+          const targetData = targetSheet.getDataRange().getValues();
+          const existingRowIdx = targetData.findIndex(tr => tr[0] === id);
+          if (existingRowIdx !== -1) {
+            targetSheet.getRange(existingRowIdx + 1, 1, 1, row.length).setValues([row]);
+          } else {
+            targetSheet.appendRow(row);
+          }
+          count++;
+        }
+      });
+      
+      return createResponse({ status: "Success", message: "已成功同步 " + count + " 筆資料至外部試算表" });
+    }
+
+    // --- 模式：匯出至參展專用表 (特定 8 欄位 + QR Code) ---
+    if (action === "export_exhibition") {
+      const EXHIBITION_SHEET_ID = "1VtqH0W5kHDQAk3_ZbzesX2gdTnqb-i0NYiFw-1MZxbA";
+      const ids = contents.ids;
+      if (!ids || ids.length === 0) throw new Error("缺少報價單 ID");
+
+      const targetSs = SpreadsheetApp.openById(EXHIBITION_SHEET_ID);
+      let targetSheet = targetSs.getSheetByName("參展清單") || targetSs.getSheets()[0];
+      
+      // 初始化表頭 (如果表是空的)
+      if (targetSheet.getLastRow() === 0) {
+        const headers = ["廠內布號", "廠內卡號", "品名", "英文品名", "幅寬", "克重", "碼重", "成分", "報價", "貿易條件", "布料圖片", "QR Code"];
+        targetSheet.appendRow(headers);
+        targetSheet.getRange(1, 1, 1, headers.length).setFontWeight("bold").setBackground("#cfe2f3");
+      }
+
+      const qSheet = ss.getSheetByName(QUOTE_SHEET);
+      const sourceData = qSheet.getDataRange().getValues();
+      let count = 0;
+
+      ids.forEach(id => {
+        const row = sourceData.find(r => r[0] === id);
+        if (row) {
+          const rawJson = row[row.length - 1];
+          let contents;
+          try { contents = JSON.parse(rawJson); } catch(e) { return; }
+
+          const fabricCode = row[8]; // 廠內布號
+          const cardCode = row[10]; // 廠內卡號
+          const fabricName = row[11]; // 品名
+          const fabricNameEn = row[54]; // 英文品名
+          const width = row[12]; // 幅寬
+          const gsm = row[13]; // 克重
+          const yardWeight = row[14]; // 碼重
+          const composition = row[15]; // 成分
+          const quote = row[50]; // 報價
+          const tradeTerm = contents.commercial?.parameters?.trade_term || "-";
+          
+          // 取得布料圖片連結 (若有)
+          let imageUrl = "-";
+          if (contents.images) {
+            if (contents.images.fabric && contents.images.fabric.length > 0) {
+              imageUrl = contents.images.fabric[0].url || contents.images.fabric[0];
+            } else if (Array.isArray(contents.images) && contents.images.length > 0) {
+              imageUrl = contents.images[0].url || contents.images[0];
+            }
+          }
+
+          // ⚠️ 若圖片是 base64，在試算表中顯示隨機圖片 (Picsum) 以利視覺完整
+          let displayImageUrl = imageUrl;
+          if (imageUrl.indexOf("data:image") === 0) {
+            displayImageUrl = `https://picsum.photos/seed/400/400`;
+          }
+
+          // QR Code 邏輯：生成一個縮減欄位名稱的 JSON，以減少長度並提高掃描成功率
+          // fc: fabricCode, cc: cardCode, n: name, ne: nameEn, w: width, g: gsm, c: composition, cat: catalog, s: screenshot
+          const qrObj = {
+            n: fabricName || "-",
+            ne: fabricNameEn || "-",
+            fc: fabricCode || "-",
+            cc: cardCode || "-",
+            w: String(width || ""),
+            g: String(gsm || ""),
+            c: composition || "-",
+            cat: contents.metadata?.season || "Exhibition",
+            s: (imageUrl.indexOf("data:") === 0) ? "" : imageUrl
+          };
+          
+          const qrData = encodeURIComponent(JSON.stringify(qrObj));
+          const qrFormula = `=IMAGE("https://quickchart.io/qr?text=${qrData}&size=400")`;
+          console.log("Generating QR for:", fabricCode, cardCode, "Length:", qrData.length);
+
+          const exhibitionRow = [fabricCode, cardCode, fabricName, fabricNameEn, width, gsm, yardWeight, composition, quote, tradeTerm, displayImageUrl, qrFormula];
+          targetSheet.appendRow(exhibitionRow);
+          count++;
+        }
+      });
+
+      return createResponse({ status: "Success", message: "已匯出 " + count + " 筆資料至參展專用表", url: "https://docs.google.com/spreadsheets/d/" + EXHIBITION_SHEET_ID });
+    }
+
+    // --- 模式：批次複製與更新 (重要功能) ---
+    if (action === "batch_copy_and_update") {
+      const ids = contents.ids;
+      const updateType = contents.updateType; // "copy_only" or "latest"
+      const targetGroup = contents.targetGroup;
+      const targetClient = contents.targetClient;
+      const targetProfit = contents.targetProfit;
+      
+      const qSheet = ss.getSheetByName(QUOTE_SHEET);
+      const sourceDataArr = qSheet.getDataRange().getValues();
+      
+      // 先取得所有紗價資料庫以利更新價格 (如果是 latest 模式)
+      const yarnSheet = ss.getSheetByName(YARN_SHEET);
+      const yarnRows = yarnSheet.getDataRange().getValues();
+      const yarnMap = {};
+      yarnRows.forEach(r => {
+        if(r[13] && r[13] !== "紗支ID") { // r[13] 是 MasterID
+           try { yarnMap[r[13]] = JSON.parse(r[15]); } catch(e){}
+        }
+      });
+
+      // 取得目標客戶資料 (如果是更換客戶模式)
+      let targetClientObj = null;
+      if (targetClient) {
+        const clientSheet = ss.getSheetByName(CLIENT_SHEET);
+        const cRows = clientSheet.getDataRange().getValues();
+        const cRow = cRows.find(r => r[0] === targetClient);
+        if (cRow) targetClientObj = JSON.parse(cRow[cRow.length - 1]);
+      }
+
+      let count = 0;
+      ids.forEach(id => {
+        const sourceRow = sourceDataArr.find(r => r[0] === id);
+        if (sourceRow) {
+           // 從最後一欄讀取原始 JSON
+           const rawJson = sourceRow[sourceRow.length - 1];
+           if (!rawJson) return; // 沒資料跳過
+           
+           let originalJson;
+           try {
+             originalJson = JSON.parse(rawJson);
+           } catch(e) {
+             throw new Error(`解析 JSON 失敗，內容為: ${rawJson}`);
+           }
+           const newQuote = JSON.parse(JSON.stringify(originalJson)); // 深拷貝
+           
+           // 產生新 ID 與標註
+           const newFileId = "Q" + new Date().getTime() + "_" + Math.floor(Math.random()*1000);
+           
+           if (!newQuote.client) newQuote.client = {};
+           if (updateType === 'copy') {
+             newQuote.client.fabric_name = (newQuote.client.fabric_name || "") + "-copy";
+           } else if (updateType === 'latest') {
+             const originFilter = contents.targetOrigin; // 從 request 取得指定地區
+             if (originFilter) {
+               newQuote.client.fabric_name = (newQuote.client.fabric_name || "") + `-更新紗價[${originFilter}]紗價`;
+             } else {
+               newQuote.client.fabric_name = (newQuote.client.fabric_name || "") + `-更新最新紗價`;
+             }
+           }
+           
+           if (!newQuote.metadata) newQuote.metadata = {};
+           if (!newQuote.metadata.dates) newQuote.metadata.dates = {};
+           newQuote.metadata.dates.created = new Date().toISOString();
+           newQuote.metadata.dates.updated = new Date().toISOString();
+          
+          // 如果有指定新客戶
+          if (targetGroup) newQuote.client.group = targetGroup;
+          if (targetClientObj) {
+            // 因為客戶資料庫主欄位是 code，所以將其同步至 name 欄位
+            newQuote.client.name = targetClientObj.code || targetClientObj.name;
+            newQuote.client.brand = targetClientObj.brand;
+            newQuote.client.code = targetClientObj.code;
+          }
+
+          // 如果有指定新利潤
+          if (targetProfit !== undefined && targetProfit !== "") {
+            if (!newQuote.commercial) newQuote.commercial = {};
+            if (!newQuote.commercial.parameters) newQuote.commercial.parameters = {};
+            newQuote.commercial.parameters.profit_margin_percent = parseFloat(targetProfit);
+          }
+
+          // 如果需要更新紗價
+          if (updateType === 'latest' && newQuote.yarn_analysis?.items) {
+            const originFilter = contents.targetOrigin; // 如 "CN", "TW" 等，如果是 empty 則全更新
+            newQuote.yarn_analysis.items.forEach(item => {
+              const matchedYarn = yarnMap[item.master_id];
+              if (matchedYarn && matchedYarn.price_history?.length > 0) {
+                // 找到符合產地的最新價，若無 filter 則取第一個
+                let latestPrice = matchedYarn.price_history[0];
+                if (originFilter) {
+                   const found = matchedYarn.price_history.find(h => h.origin === originFilter);
+                   if (found) latestPrice = found;
+                   else return; // 沒找到指定產地則跳過此項更新
+                }
+                // 依據原始幣別計算台幣當下價值，統一寫入 snapshot
+                const exRate = newQuote.commercial?.parameters?.exchange_rate || 32;
+                let ntdPrice = latestPrice.price;
+                if (latestPrice.currency && latestPrice.currency !== 'NTD') {
+                    ntdPrice = latestPrice.price * exRate;
+                }
+
+                item.quote_snapshot = {
+                  original_price: latestPrice.price,
+                  price: Number(((ntdPrice || 0)).toFixed(2)),
+                  supplier: latestPrice.supplier,
+                  origin: latestPrice.origin,
+                  currency: latestPrice.currency,
+                  date: latestPrice.date,
+                  history_id: latestPrice.history_id
+                };
+                item.note = ''; // 更新紗價後清空備註
+              }
+            });
+            // 執行重新計算
+            recalculateQuote(newQuote);
+          } else if (targetProfit !== undefined && targetProfit !== "") {
+            // 即使沒更新紗價，如果有改利潤也要重算
+            recalculateQuote(newQuote);
+          }
+
+          // 將新資料填入平鋪格式 (確保使用計算後的數據)
+          const newRow = createFlattenedRow(newFileId, newQuote);
+          qSheet.appendRow(newRow);
+          count++;
+        }
+      });
+      return createResponse({ status: "Success", message: "成功複製並自動重新計算 " + count + " 筆資料" });
+    }
+
+    // If the action is "create" or "update" (and not "sync_external"), return success for the quote operation
+    if (actionType === "create" || actionType === "update") {
+      return createResponse({ status: "Success", id: fileId });
+    }
+
+    return createResponse({ status: "Error", message: "未知的 action: " + action });
+
+  } catch (err) {
+    return createResponse({ status: "Error", message: err.toString() });
+  }
+}
+
+function doGet(e) {
+  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  const action = e.parameter.action;
+
+  if (action === "get_db") {
+    const dbType = e.parameter.dbType;
+    let sheetName = (dbType === "yarn" ? YARN_SHEET : (dbType === "client" ? CLIENT_SHEET : MACHINE_SHEET));
+    const sheet = ss.getSheetByName(sheetName);
+    const rows = sheet.getDataRange().getValues();
+    
+    if (dbType === "yarn") {
+      // 紗價資料庫需要特殊的「排重」邏輯，因為 Sheet 中是一列一筆組合，但前端需要一個 Spec 配一個組合陣列
+      const mastersMap = {};
+      for (let i = 1; i < rows.length; i++) {
+        try {
+          const masterData = JSON.parse(rows[i][rows[i].length - 1]);
+          mastersMap[masterData.id] = masterData; // 雖然重覆，但內容是一致的，直接覆寫即可
+        } catch (e) {}
+      }
+      return ContentService.createTextOutput(JSON.stringify(Object.values(mastersMap))).setMimeType(ContentService.MimeType.JSON);
+    } else {
+      const result = [];
+      for (let i = 1; i < rows.length; i++) {
+        try { result.push(JSON.parse(rows[i][rows[i].length - 1])); } catch (e) {}
+      }
+      return ContentService.createTextOutput(JSON.stringify(result)).setMimeType(ContentService.MimeType.JSON);
+    }
+  }
+
+  const qSheet = ss.getSheetByName(QUOTE_SHEET);
+  const rows = qSheet.getDataRange().getValues();
+  if (e.parameter.id) {
+    for (let i = 1; i < rows.length; i++) {
+      if (rows[i][0] === e.parameter.id) {
+        return createResponse({ id: rows[i][0], data: JSON.parse(rows[i][rows[i].length - 1]) });
+      }
+    }
+    return createResponse({ error: "NotFound" });
+  }
+
+  const result = [];
+  for (let i = 1; i < rows.length; i++) {
+    try {
+      result.push({
+        id: rows[i][0],
+        lastUpdated: rows[i][2],
+        data: JSON.parse(rows[i][rows[i].length - 1])
+      });
+    } catch (e) {}
+  }
+  return createResponse(result);
+}
+
+function createResponse(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/**
+ * 重新計算報價單數據 (Server 端邏輯複刻)
+ */
+function recalculateQuote(quote) {
+    const p = quote.commercial?.parameters || {};
+    const f = quote.finishing?.fees || {};
+    const prod = quote.production?.fees || {};
+    const items = quote.yarn_analysis?.items || [];
+    const profit = (p.profit_margin_percent || 0) / 100;
+    const loss = (f.loss_percent || 0) / 100;
+    const rate = p.exchange_rate || 32;
+    const yWeight = quote.specifications?.actual?.yard_weight_g || 0;
+
+    // 1. 紗價總計
+    let yarnTotal = 0;
+    items.forEach(item => {
+        // 在建立 snapshot 時已經處理過匯率轉換，這裡的 price 已經是台幣 NTD，不可重複乘匯率
+        let price = item.quote_snapshot?.price || 0;
+        
+        const ratio = (item.ratio_percent || 0) / 100;
+        const itemCost = price * ratio;
+        item.cost_contribution_kg = Number((itemCost || 0).toFixed(2)); // 更新單項紗成本
+        yarnTotal += itemCost;
+    });
+    
+    if (!quote.yarn_analysis) quote.yarn_analysis = {};
+    quote.yarn_analysis.total_cost_kg = Number((yarnTotal || 0).toFixed(2));
+
+    // 2. 胚布成本 (Greige = YarnTotal/(1-Loss) + Knitting)
+    const gFee = prod.knitting_ntd_kg || 0;
+    const greigeCost = (yarnTotal / (1 - loss)) + gFee;
+    if (quote.production && quote.production.fees) quote.production.fees.greige_total_cost_kg = Number((greigeCost || 0).toFixed(2));
+
+    // 3. 染整後總成本 (Total Mfg = Greige + All Finishing Fees)
+    const dFees = (f.base_dyeing_ntd_kg || 0) + (f.special_dyeing_ntd_kg || 0) + 
+                  (Number(quote.finishing.special_process_fee) || 0) + (Number(quote.finishing.chemicals_fee) || 0);
+    const totalMfg = greigeCost + dFees;
+    if (quote.finishing && quote.finishing.dyeing_total_cost_kg !== undefined) quote.finishing.dyeing_total_cost_kg = Number((totalMfg || 0).toFixed(2));
+
+    // 4. 計算商業成本 (TotalCostKG = Mfg + Admin + Trans + Test)
+    const other = (p.expenses?.admin_fee || 0) + (p.expenses?.transport_fee || 0) + (p.expenses?.test_fee || 0);
+    const totalCostKG = totalMfg + other;
+    const totalCostY = totalCostKG * (yWeight / 1000);
+
+    if (quote.commercial && quote.commercial.costing) {
+        quote.commercial.costing.cost_price_ntd_kg = Number((totalCostKG || 0).toFixed(2));
+        quote.commercial.costing.cost_price_ntd_yard = Number((totalCostY || 0).toFixed(2));
+        quote.commercial.costing.cost_price_usd_kg = Number((totalCostKG / rate || 0).toFixed(2));
+        quote.commercial.costing.cost_price_usd_yard = Number((totalCostY / rate || 0).toFixed(2));
+    }
+
+    // 5. 計算最終報價 (遵循前端的 * (1+profit) 邏輯，並區分報價幣別)
+    let currY, currM;
+    const currency = quote.commercial?.parameters?.currency || "NTD";
+    
+    if (currency === "USD") {
+        currY = (totalCostY / rate) * (1 + profit);
+    } else if (currency === "VND") {
+        // 複刻前端 VND 邏輯: (總成本KG / 0.0012) * (碼重/1000) * (1+profit)
+        currY = (totalCostKG / 0.0012) * (yWeight / 1000) * (1 + profit);
+    } else {
+        // 預設為 NTD
+        currY = totalCostY * (1 + profit);
+    }
+    currM = currY / 0.9144;
+    
+    if (quote.commercial && quote.commercial.offering) {
+        quote.commercial.offering.quoted_price_yard = Number((currY || 0).toFixed(2));
+        quote.commercial.offering.quoted_price_meter = Number((currM || 0).toFixed(2));
+    }
+}
+
+/**
+ * 將報價單 JSON 轉為平鋪的試算表列 (34 欄位)
+ */
+ function createFlattenedRow(fileId, contents) {
+    const row = new Array(56).fill(""); 
+    row[0] = fileId;
+    row[1] = contents.metadata?.quote_id || "-";
+    // 強制儲存簡潔的 YYYY-MM-DD 格式
+    const dateVal = contents.metadata?.dates?.updated || new Date();
+    row[2] = (dateVal instanceof Date) ? dateVal.toISOString().split('T')[0] : new Date(dateVal).toISOString().split('T')[0];
+    row[3] = contents.metadata?.quote_type || "-";
+    row[4] = contents.metadata?.season || "-";
+    row[5] = contents.client?.group || "-";
+    row[6] = contents.client?.name || "-";
+    row[7] = contents.client?.brand || "-";
+    row[8] = contents.client?.fabric_code || "-";
+    row[9] = contents.client?.customer_code || "-";
+    row[10] = contents.client?.card_no || "-";
+    row[11] = contents.client?.fabric_name || "-";
+    row[12] = contents.specifications?.actual?.width_inch || 0;
+    row[13] = contents.specifications?.actual?.gsm || 0;
+    row[14] = contents.specifications?.actual?.yard_weight_g || 0;
+    row[15] = contents.specifications?.actual?.composition_text || "-";
+    
+    if (contents.yarn_analysis?.items) {
+      contents.yarn_analysis.items.slice(0, 5).forEach((item, idx) => {
+        const start = 16 + (idx * 4);
+        row[start] = item.spec || "-";
+        row[start+1] = item.ratio_percent || 0;
+        row[start+2] = item.quote_snapshot?.currency || "NTD";
+        const o_price = item.quote_snapshot?.original_price;
+        row[start+3] = (o_price !== undefined && o_price !== null && o_price !== 0 && o_price !== "") ? o_price : (item.quote_snapshot?.price || 0);
+      });
+    }
+    
+    row[36] = contents.production?.fees?.knitting_ntd_kg || 0;
+    row[37] = contents.finishing?.process_flow?.standard ? contents.finishing.process_flow.standard.join("+") : "-";
+    row[38] = contents.finishing?.process_flow?.special ? contents.finishing.process_flow.special.join("+") : "-";
+    row[39] = contents.finishing?.fees?.base_dyeing_ntd_kg || 0;
+    row[40] = contents.finishing?.fees?.loss_percent || 0;
+    row[41] = contents.production?.fees?.greige_total_cost_kg || 0;
+    row[42] = contents.finishing?.dyeing_total_cost_kg || 0;
+    
+    // 獨立費用欄位 (後端資料庫不合併)
+    row[43] = contents.commercial?.parameters?.expenses?.admin_fee || 0;
+    row[44] = contents.commercial?.parameters?.expenses?.test_fee || 0;
+    row[45] = contents.commercial?.parameters?.expenses?.transport_fee || 0;
+    
+    row[46] = contents.commercial?.parameters?.exchange_rate || 1;
+    row[47] = contents.commercial?.parameters?.profit_margin_percent || 0;
+    row[48] = contents.commercial?.costing?.cost_price_ntd_kg || 0;
+    row[49] = contents.commercial?.costing?.cost_price_ntd_yard || 0;
+    row[50] = contents.commercial?.offering?.quoted_price_yard || 0;
+    row[51] = contents.commercial?.offering?.quoted_price_meter || 0;
+    row[52] = contents.commercial?.parameters?.remarks || contents.commercial?.note || "-";
+    row[53] = contents.images ? "有" : "-"; // 圖片標註
+    row[54] = contents.client?.fabric_name_en || "-";
+    row[55] = JSON.stringify(contents);
+    
+    return row;
+}

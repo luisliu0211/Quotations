@@ -1,0 +1,2307 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+
+<head>
+    <meta charset="UTF-8" />
+    <title>專業布商報價編輯器</title>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+    <!-- 改用 xlsx-populate：它能在不破壞 Apple Numbers 匯出樣式的情況下修改 Excel -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx-populate/1.21.0/xlsx-populate.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+    <style>
+        /* --- 1. 全域變數與基礎樣式 --- */
+        :root {
+            --primary: #2c3e50;
+            --accent: #3498db;
+            --success: orange;
+            --bg: #f4f7f6;
+        }
+
+        body {
+            font-family: sans-serif;
+            background: var(--bg);
+            padding: 20px;
+            color: #333;
+        }
+
+        .editor-container {
+            max-width: 1100px;
+            margin: auto;
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+        }
+
+        /* --- 2. 頁面區塊排版 (Section & Grid) --- */
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 25px;
+            border-bottom: 2px solid #eee;
+            padding-bottom: 15px;
+        }
+
+        .section {
+            margin-bottom: 25px;
+            padding: 20px;
+            border: 1px solid #e0e0e0;
+            border-radius: 8px;
+            background: #fff;
+        }
+
+        h3 {
+            color: var(--accent);
+            margin-top: 0;
+            border-left: 5px solid var(--accent);
+            padding-left: 10px;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 8px;
+        }
+
+        /* --- 3. 紗支編輯區專用樣式 --- */
+        .yarn-row {
+            background: #f9f9f9;
+            padding: 15px;
+            margin-bottom: 15px;
+            border: 1px solid #eee;
+            border-radius: 4px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .yarn-main-inputs {
+            display: grid;
+            grid-template-columns: 2.5fr 1fr 2fr 1fr 1fr 45px;
+            gap: 10px;
+            align-items: end;
+        }
+
+        .yarn-summary {
+            background: #fdfdfd;
+            padding: 12px 15px;
+            text-align: right;
+            font-weight: 600;
+            border-top: 2px solid #ddd;
+            color: #444;
+            font-size: 14px;
+        }
+
+        /* --- 4. 表單元件 (Input, Select, Checkbox) --- */
+        label {
+            display: block;
+            font-size: 13px;
+            font-weight: bold;
+            margin-bottom: 5px;
+            color: #666;
+        }
+
+        input,
+        select {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            box-sizing: border-box;
+            height: 40px;
+        }
+
+        textarea {
+            width: 100%;
+            height: 80px;
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            box-sizing: border-box;
+            font-family: sans-serif;
+            resize: vertical;
+        }
+
+        input[type="checkbox"] {
+            width: auto !important;
+            height: auto !important;
+            cursor: pointer;
+        }
+
+        .checkbox-group {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            gap: 10px;
+            background: #fafafa;
+            padding: 10px;
+            border: 1px dashed #ccc;
+            margin-top: 5px;
+            border-radius: 4px;
+        }
+
+        .checkbox-item {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 12px;
+            cursor: pointer;
+        }
+
+        .display-text-box {
+            background: #fffdf0;
+            border: 1px solid #ffeeba;
+            padding: 8px;
+            margin-bottom: 5px;
+            border-radius: 4px;
+            font-size: 13px;
+            color: #856404;
+            min-height: 34px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        /* --- 5. 按鈕與互動元件 --- */
+        .btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: opacity 0.2s;
+        }
+
+        .btn-add {
+            background: var(--accent);
+            color: white;
+            margin-bottom: 10px;
+        }
+
+        .btn-del {
+            background: #e74c3c;
+            color: white;
+            padding: 5px;
+            width: 40px;
+        }
+
+        .btn-edit {
+            background: #f39c12;
+            color: white;
+            padding: 5px;
+            margin-right: 5px;
+        }
+
+        .btn-excel {
+            background: #1d6f42;
+            color: white;
+        }
+
+        .btn-pdf {
+            background-color: #e74c3c;
+            color: white;
+        }
+
+        .btn-drive {
+            background-color: var(--accent);
+            color: white;
+        }
+
+        .col-summary {
+            background: #fcfcfc;
+            padding: 10px;
+            border-radius: 5px;
+            border: 1px solid #eee;
+        }
+
+        .col-summary p {
+            margin: 0 0 5px 0;
+            font-size: 12px;
+            color: var(--accent);
+            font-weight: bold;
+            border-bottom: 1px solid #eee;
+        }
+
+        .action-btn-group {
+            display: flex;
+            gap: 15px;
+            justify-content: flex-end;
+            margin-top: 30px;
+            padding: 20px;
+            background: #fff;
+            border-top: 2px solid #eee;
+        }
+
+        .icon-btn {
+            cursor: pointer;
+            font-size: 18px;
+            margin-left: 8px;
+            vertical-align: middle;
+        }
+
+        /* --- 6. 彈窗 (Modal) 與 資料表 --- */
+        .modal {
+            display: none;
+            position: fixed;
+            z-index: 2000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.5);
+        }
+
+        .modal-content {
+            background-color: #fff;
+            margin: 2% auto;
+            padding: 25px;
+            border-radius: 12px;
+            width: 90%;
+            max-width: 1100px;
+            max-height: 85vh;
+            overflow-y: auto;
+        }
+
+        .db-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 15px;
+        }
+
+        .db-table th,
+        .db-table td {
+            border: 1px solid #ddd;
+            padding: 10px;
+            text-align: left;
+        }
+
+        .db-table th {
+            background-color: #f8f9fa;
+            cursor: pointer;
+            position: sticky;
+            top: 0;
+        }
+
+        .pagination {
+            display: flex;
+            justify-content: center;
+            gap: 5px;
+            margin-top: 15px;
+        }
+
+        .page-btn {
+            padding: 5px 10px;
+            border: 1px solid #ddd;
+            background: #fff;
+            cursor: pointer;
+        }
+
+        .page-btn.active {
+            background: var(--accent);
+            color: #fff;
+        }
+
+        /* --- 7. 列印優化 --- */
+        @media print {
+
+            .action-btn-group,
+            .btn-add,
+            .icon-btn,
+            .header a,
+            .btn-del,
+            .modal,
+            .yarn-search-box,
+            .btn-batch {
+                display: none !important;
+            }
+
+            body {
+                background: white;
+                padding: 0;
+            }
+
+            .editor-container {
+                box-shadow: none;
+                margin: 0;
+                padding: 0;
+                max-width: 100%;
+                width: 100%;
+            }
+
+            .section {
+                border: 1px solid #ccc;
+                page-break-inside: avoid;
+                margin-bottom: 10px;
+                padding: 15px;
+            }
+
+            input,
+            select,
+            textarea {
+                border: none !important;
+                background: none !important;
+                padding: 2px 0 !important;
+                appearance: none;
+                -webkit-appearance: none;
+            }
+
+            .checkbox-group {
+                border: none;
+                background: none;
+            }
+
+            .display-text-box {
+                background: none;
+                border: 1px solid #eee;
+            }
+        }
+
+        /* Loading 遮罩樣式 */
+        #loadingOverlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(255, 255, 255, 0.8);
+            display: none;
+            /* 預設隱藏 */
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 9999;
+        }
+
+        .spinner {
+            width: 50px;
+            height: 50px;
+            border: 5px solid #f3f3f3;
+            border-top: 5px solid var(--accent);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 15px;
+        }
+
+        @keyframes spin {
+            0% {
+                transform: rotate(0deg);
+            }
+
+            100% {
+                transform: rotate(360deg);
+            }
+        }
+
+        /* 禁用按鈕的樣式 */
+        .btn:disabled {
+            background-color: #ccc !important;
+            cursor: not-allowed;
+        }
+
+        .manual-badge {
+            background: #fee2e2;
+            color: #b91c1c;
+            padding: 1px 4px;
+            border-radius: 3px;
+            font-size: 10px;
+            border: 1px solid #f87171;
+        }
+
+        .aligned-badge {
+            background: #d1fae5;
+            color: #065f46;
+            padding: 1px 4px;
+            border-radius: 3px;
+            font-size: 10px;
+            border: 1px solid #34d399;
+        }
+
+        .y_spec_master.matched {
+            border-color: #10b981 !important;
+            background-color: #f0fdf4;
+        }
+
+        .y_spec_master.manual {
+            border-color: #f59e0b !important;
+            background-color: #fffbeb;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="editor-container">
+        <div class="header">
+            <h2 id="title">報價單編輯器 (試算表POC概念驗證)</h2>
+            <a href="fabric_quote_list_sheet.html" style="text-decoration: none; color: #666">⬅️ 返回報價總表</a>
+        </div>
+        <datalist id="yarnList"></datalist>
+
+        <!-- 紗價瀏覽視窗 -->
+        <div id="yarnBrowseModal" class="modal">
+            <div class="modal-content" style="max-width: 600px;">
+                <div class="modal-header">
+                    <h3 style="border:none;">🔍 瀏覽紗價資料庫</h3>
+                    <span style="cursor:pointer; font-size:24px;" onclick="closeYarnBrowser()">×</span>
+                </div>
+                <div class="modal-body">
+                    <input type="text" id="yarnBrowseSearch" placeholder="搜尋規格關鍵字..." oninput="filterBrowseList()"
+                        style="margin-bottom: 10px;">
+                    <div id="yarnBrowseList"
+                        style="max-height: 400px; overflow-y: auto; border: 1px solid #eee; border-radius: 6px;">
+                        <!-- 清單內容由 JS 動態生成 -->
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="section">
+            <h3>1. 布料基本資料 <span class="icon-btn" onclick="openClientDB()">📂</span></h3>
+            <div class="grid">
+                <div>
+                    <label>客戶選擇</label>
+                    <select id="client_select" onchange="autoFillClient(this)">
+                        <option value="" disabled selected>--請選擇客戶--</option>
+                    </select>
+                </div>
+                <div>
+                    <label>報價類型</label>
+                    <select id="quote_type">
+                        <option value="" disabled selected>--請選擇類型--</option>
+                        <option value="newQuote" selected>新打樣通知</option>
+                        <option value="oldQuote">現有報價</option>
+                        <option value="exhibition">參展用</option>
+                    </select>
+                </div>
+
+                <div><label>建立日期</label><input disabled type="date" id="f_create_date" /></div>
+                <div><label>更新日期</label><input disabled type="date" id="f_update_date" /></div>
+                <div><label>組別</label><input type="text" id="f_client_group" disabled style="background: #f0f0f0" />
+                </div>
+                <div><label>品牌</label><input type="text" id="f_brand" disabled style="background: #f0f0f0" /></div>
+                <div><label>廠內布號</label><input type="text" id="f_fab_code" placeholder="如: 客戶布號/廠內布號" /></div>
+                <div><label>廠內卡號</label><input type="text" id="f_card_no" placeholder="如: 卡號" /></div>
+                <div>
+                    <label>季節</label>
+                    <select id="season">
+                        <option value="" disabled selected>--請選擇季節--</option>
+                        <option value="SS27" selected>SS27</option>
+                        <option value="AW27">AW27</option>
+                        <option value="SS28">SS28</option>
+                        <option value="AW28">AW28</option>
+                    </select>
+                </div>
+
+                <div style="grid-column: span 2">
+                    <label>品名</label>
+                    <input type="text" id="f_name" />
+                    <div id="f_name_en_display"
+                        style="font-size: 12px; color: #666; margin-top: 4px; font-style: italic; min-height: 1.2em;">
+                    </div>
+                    <input type="hidden" id="f_name_en" />
+                </div>
+                <div><label>客戶布號</label><input type="text" id="f_customer_code" placeholder="" /></div>
+                <div><label>幅寬 (inch)</label><input type="number" id="f_width" oninput="autoWeight()" /></div>
+                <div><label>克重 (GSM)</label><input type="number" id="f_gsm" oninput="autoWeight()" /></div>
+                <div><label>碼重 (g/y)</label><input type="number" id="f_yardweight" disabled
+                        style="background: #f0f0f0" /></div>
+                <div><label>成分</label><input type="text" id="f_comp_text" disabled style="background: #f0f0f0" /></div>
+                <div><label>客戶需求幅寬 (inch)</label><input type="number" id="q_width" oninput="autoWeight()" /></div>
+                <div><label>客戶需求克重 (GSM)</label><input type="number" id="q_gsm" oninput="autoWeight()" /></div>
+                <div><label>客戶需求碼重 (g/y)</label><input type="number" id="q_yardweight" /></div>
+                <div><label>客戶需求成分</label><input type="text" id="q_comp_text" /></div>
+
+                <div
+                    style="grid-column: span 2; margin-top: 10px; padding: 10px; background: #fdfdfd; border: 1px dashed #ccc;">
+                    <label style="display: block; margin-bottom: 5px;">布料照片 (最多3張)</label>
+                    <input type="file" id="f_image_input_fabric" multiple accept="image/*"
+                        onchange="handleImageUpload(this, 'fabric')">
+                    <div id="image_previews_fabric" style="display: flex; gap: 10px; margin-top: 10px;"></div>
+                </div>
+                <div
+                    style="grid-column: span 2; margin-top: 10px; padding: 10px; background: #fdfdfd; border: 1px dashed #ccc;">
+                    <label style="display: block; margin-bottom: 5px;">開發紀錄 (最多3張)</label>
+                    <input type="file" id="f_image_input_dev" multiple accept="image/*"
+                        onchange="handleImageUpload(this, 'dev')">
+                    <div id="image_previews_dev" style="display: flex; gap: 10px; margin-top: 10px;"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="section">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <h3>2. 紗支分析 <span class="icon-btn" onclick="openYarnDB()">📂</span></h3>
+                <div id="origin_filter"
+                    style="display: flex; align-items: center; gap: 10px; font-size: 13px; color: #444; background: #f1f3f5; padding: 5px 12px; border-radius: 20px;">
+                    <span style="font-weight: bold;">產地篩選：</span>
+                    <label style="cursor: pointer;"><input type="checkbox" id="origin_all" checked
+                            onchange="toggleOriginAll(this)"> 全部</label>
+                    <div style="width: 1px; height: 14px; background: #ccc; margin: 0 5px;"></div>
+                    <label style="cursor: pointer;"><input type="checkbox" class="origin-ch" value="TW" checked
+                            onchange="refreshAllPriceCombos()"> 台灣</label>
+                    <label style="cursor: pointer;"><input type="checkbox" class="origin-ch" value="CN" checked
+                            onchange="refreshAllPriceCombos()"> 中國</label>
+                    <label style="cursor: pointer;"><input type="checkbox" class="origin-ch" value="VN" checked
+                            onchange="refreshAllPriceCombos()"> 越南</label>
+                    <label style="cursor: pointer;"><input type="checkbox" class="origin-ch" value="OTHER" checked
+                            onchange="refreshAllPriceCombos()"> 其他</label>
+                </div>
+                <button class="btn btn-add" onclick="addYarnRow()">+ 新增紗線</button>
+            </div>
+            <div id="yarn-list"></div>
+            <div class="yarn-summary">
+                <span>比例加總：<span id="sum_ratio">0</span>%</span><br>
+                <span>成分： <span id="sum_composition">0</span></span><br>
+                <span>紗支總成本 (NTD/KG)：<span id="sum_cost_ntd">0.00</span></span>
+            </div>
+        </div>
+
+        <div class="section">
+            <h3>3. 胚布資料 <span class="icon-btn" onclick="openMachineDB()">📂</span></h3>
+            <div class="grid">
+                <div><label>機台種類</label>
+                    <select id="p_machine_select" onchange="autoFillMachine(this)">
+                        <option value="" disabled selected>--請選擇機台規格--</option>
+                    </select>
+                </div>
+                <div><label>織機規格</label><input type="text" id="p_spec" disabled style="background: #f0f0f0" /></div>
+                <div><label>經密</label><input type="number" id="p_warp" /></div>
+                <div><label>緯密</label><input type="number" id="p_weft" /></div>
+                <div><label>織造工繳 (NTD/KG)</label><input type="number" id="p_knit_fee" oninput="calc()"
+                        style="background: #f0f0f0" /></div>
+                <div><label>胚布成本 (NTD/KG)</label><input type="number" id="p_greige_cost" disabled
+                        style="background: #f0f0f0" /></div>
+                <div><label>織產能(KG/Day)</label><input type="number" id="p_capa" disabled style="background: #f0f0f0" />
+                </div>
+                <div><label>備註</label><input type="text" id="p_note" /></div>
+            </div>
+        </div>
+
+        <div class="section">
+            <h3>4. 染色與加工</h3>
+            <div class="grid">
+                <div><label>一般染工工繳(NTD/KG)</label><input type="number" value="65" id="d_fee_base" oninput="calc()" />
+                </div>
+                <div><label>特殊染工工繳(NTD/KG)</label><input type="number" value="0" id="d_fee_special" oninput="calc()" />
+                </div>
+                <div>
+                    <label>特殊後加工</label>
+                    <select id="d_process_type" onchange="updateEnglishName(); calc()">
+                        <option value="無">無</option>
+                        <option value="紙印花">紙印花</option>
+                        <option value="濕印花">濕印花</option>
+                        <option value="貼合">貼合</option>
+                        <option value="壓花">壓花</option>
+                        <option value="壓光">壓光</option>
+                    </select>
+                </div>
+                <div><label>特殊後加工費用(NTD/KG)</label><input type="number" id="d_fee_process" oninput="calc()" /></div>
+                <div><label>助劑費用</label><input type="number" id="d_fee_extra" oninput="calc()" /></div>
+                <div><label>染整備註</label><input type="text" id="d_note" /></div>
+                <div><label>織染總損耗 (%)</label><input type="number" id="d_loss" value="15" oninput="calc()" /></div>
+                <div><label>染整總成本NTD/KG</label><input type="number" id="d_cost" disabled style="background: #f0f0f0" />
+                </div>
+            </div>
+
+            <div style="margin-top: 15px">
+                <label>加工工序 (多選)</label>
+                <div id="dye_process_text" class="display-text-box">尚未勾選</div>
+                <div class="checkbox-group" id="dye_process" style="grid-template-columns: repeat(8, 1fr);">
+                    <label class="checkbox-item"><input type="checkbox" value="缸煉"
+                            onchange="updateCheckText('dye_process', 'dye_process_text')" /> 缸煉</label>
+                    <label class="checkbox-item"><input type="checkbox" value="縮煉"
+                            onchange="updateCheckText('dye_process', 'dye_process_text')" /> 縮煉</label>
+                    <label class="checkbox-item"><input type="checkbox" value="胚定"
+                            onchange="updateCheckText('dye_process', 'dye_process_text')" /> 胚定</label>
+                    <label class="checkbox-item"><input type="checkbox" value="單染"
+                            onchange="updateCheckText('dye_process', 'dye_process_text')" /> 單染</label>
+                    <label class="checkbox-item"><input type="checkbox" value="雙染"
+                            onchange="updateCheckText('dye_process', 'dye_process_text')" /> 雙染</label>
+                    <label class="checkbox-item"><input type="checkbox" value="上油"
+                            onchange="updateCheckText('dye_process', 'dye_process_text')" /> 上油</label>
+                    <label class="checkbox-item"><input type="checkbox" value="單刷"
+                            onchange="updateCheckText('dye_process', 'dye_process_text')" /> 單刷</label>
+                    <label class="checkbox-item"><input type="checkbox" value="雙刷"
+                            onchange="updateCheckText('dye_process', 'dye_process_text')" /> 雙刷</label>
+                    <label class="checkbox-item"><input type="checkbox" value="梳剪"
+                            onchange="updateCheckText('dye_process', 'dye_process_text')" /> 梳剪</label>
+                    <label class="checkbox-item"><input type="checkbox" value="搖粒"
+                            onchange="updateCheckText('dye_process', 'dye_process_text')" /> 搖粒</label>
+                    <label class="checkbox-item"><input type="checkbox" value="背刷"
+                            onchange="updateCheckText('dye_process', 'dye_process_text')" /> 背刷</label>
+                    <label class="checkbox-item"><input type="checkbox" value="背剪"
+                            onchange="updateCheckText('dye_process', 'dye_process_text')" /> 背剪</label>
+                    <label class="checkbox-item"><input type="checkbox" value="單磨"
+                            onchange="updateCheckText('dye_process', 'dye_process_text')" /> 單磨</label>
+                    <label class="checkbox-item"><input type="checkbox" value="雙磨"
+                            onchange="updateCheckText('dye_process', 'dye_process_text')" /> 雙磨</label>
+                    <label class="checkbox-item"><input type="checkbox" value="定型"
+                            onchange="updateCheckText('dye_process', 'dye_process_text')" /> 定型</label>
+                    <label class="checkbox-item"><input type="checkbox" value="上漿"
+                            onchange="updateCheckText('dye_process', 'dye_process_text')" /> 上漿</label>
+                    <label class="checkbox-item"><input type="checkbox" value="切邊"
+                            onchange="updateCheckText('dye_process', 'dye_process_text')" /> 切邊</label>
+                </div>
+            </div>
+
+            <div style="margin-top: 10px">
+                <label style="display: block">特殊加工 (多選)</label>
+                <div id="special_process_text" class="display-text-box">尚未勾選</div>
+                <div class="checkbox-group" id="special_process" style="grid-template-columns: repeat(8, 1fr);">
+                    <label class="checkbox-item"><input type="checkbox" value="熱燙"
+                            onchange="updateCheckText('special_process', 'special_process_text')" /> 熱燙</label>
+                    <label class="checkbox-item"><input type="checkbox" value="吸濕"
+                            onchange="updateCheckText('special_process', 'special_process_text')" /> 吸濕</label>
+                    <label class="checkbox-item"><input type="checkbox" value="快乾"
+                            onchange="updateCheckText('special_process', 'special_process_text')" /> 快乾</label>
+                    <label class="checkbox-item"><input type="checkbox" value="抗菌"
+                            onchange="updateCheckText('special_process', 'special_process_text')" /> 抗菌</label>
+                    <label class="checkbox-item"><input type="checkbox" value="防臭"
+                            onchange="updateCheckText('special_process', 'special_process_text')" /> 防臭</label>
+                    <label class="checkbox-item"><input type="checkbox" value="防霉"
+                            onchange="updateCheckText('special_process', 'special_process_text')" /> 防霉</label>
+                    <label class="checkbox-item"><input type="checkbox" value="抗靜電"
+                            onchange="updateCheckText('special_process', 'special_process_text')" /> 抗靜電</label>
+                    <label class="checkbox-item"><input type="checkbox" value="抗UV"
+                            onchange="updateCheckText('special_process', 'special_process_text')" /> 抗UV</label>
+                    <label class="checkbox-item"><input type="checkbox" value="防勾紗"
+                            onchange="updateCheckText('special_process', 'special_process_text')" /> 防勾紗</label>
+                    <label class="checkbox-item"><input type="checkbox" value="防火"
+                            onchange="updateCheckText('special_process', 'special_process_text')" /> 防火</label>
+                    <label class="checkbox-item"><input type="checkbox" value="潑水"
+                            onchange="updateCheckText('special_process', 'special_process_text')" /> 潑水</label>
+                    <label class="checkbox-item"><input type="checkbox" value="超潑水"
+                            onchange="updateCheckText('special_process', 'special_process_text')" /> 超撥水</label>
+                    <label class="checkbox-item"><input type="checkbox" value="貼合"
+                            onchange="updateCheckText('special_process', 'special_process_text')" /> 貼合</label>
+                    <label class="checkbox-item"><input type="checkbox" value="溼印"
+                            onchange="updateCheckText('special_process', 'special_process_text')" /> 溼印</label>
+                    <label class="checkbox-item"><input type="checkbox" value="紙印"
+                            onchange="updateCheckText('special_process', 'special_process_text')" /> 紙印</label>
+                    <label class="checkbox-item"><input type="checkbox" value="耐磨"
+                            onchange="updateCheckText('special_process', 'special_process_text')" /> 耐磨</label>
+                </div>
+            </div>
+        </div>
+
+        <div class="section">
+            <h3>5. 業務成本與報價</h3>
+            <div class="grid" style="grid-template-columns: 2fr 1fr 1fr;">
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+                    <div><label>行政 (NT/KG)</label><input type="number" id="c_admin_fee" value="0" oninput="calc()" />
+                    </div>
+                    <div><label>報價幣別</label>
+                        <select id="c_currency" onchange="calc()">
+                            <option value="USD">USD</option>
+                            <option value="VND">VND</option>
+                            <option value="NTD">TWD</option>
+                        </select>
+                    </div>
+                    <div><label>測試 (NT/KG)</label><input type="number" id="c_test_fee" value="0" oninput="calc()" />
+                    </div>
+                    <div><label>美金匯率</label><input type="number" id="c_rate" value="29" oninput="calc()" /></div>
+                    <div><label>運輸 (NT/KG)</label><input type="number" id="c_trans_fee" value="3" oninput="calc()" />
+                    </div>
+                    <div><label>利潤 (%)</label><input type="number" id="c_profit" value="28" oninput="calc()" /></div>
+                    <div><label>貿易條件</label>
+                        <select id="c_term" onchange="calc()">
+                            <option value="FOB_HCMC" selected>FOB HCMC</option>
+                            <option value="FOB_TWN">FOB_TW</option>
+                            <option value="CIF">CIF</option>
+                        </select>
+                    </div>
+                    <div><label>報價期限</label><input type="date" id="c_valid_date" /></div>
+                </div>
+
+                <div class="col-summary">
+                    <p>總成本分析</p>
+                    <label>NTD/KG</label><input type="text" id="res_cost_ntd_kg" disabled style="background: #eee" />
+                    <label>NTD/Y</label><input type="text" id="res_cost_ntd_y" disabled style="background: #eee" />
+                    <label>USD/KG</label><input type="text" id="res_cost_usd_kg" disabled style="background: #eee" />
+                    <label>USD/Y</label><input type="text" id="res_cost_usd_y" disabled style="background: #eee" />
+                </div>
+
+                <div class="col-summary" style="border-color:orange">
+                    <p id="curr_title">外幣報價</p>
+                    <label id="curr_label_y">USD/Y</label><input type="text" id="res_quote_y" disabled
+                        style="background: #eee; font-weight:bold; color:green" />
+                    <label id="curr_label_meter">USD/M</label><input type="text" id="res_quote_m" disabled
+                        style="background: #eee" />
+                </div>
+            </div>
+            <div class="grid" style="grid-template-columns: 1fr;">
+                <div style="grid-column: span 2;">
+                    <label>業務備註</label>
+                    <textarea id="c_note" placeholder="請輸入合約條款、包裝要求或其他業務註記..."></textarea>
+                </div>
+            </div>
+        </div>
+
+        <div class="action-btn-group">
+            <!-- <button type="button" class="btn btn-pdf" onclick="exportToPDF()">
+                下載 PDF 報價單
+            </button> -->
+            <button type="button" class="btn btn-excel" onclick="exportToTemplate()">
+                導出 Excel 報表
+            </button>
+            <button type="button" class="btn btn-drive" onclick="uploadToSheet()">
+                同步 Google 線上資料庫
+            </button>
+            <!-- <button type="button" class="btn btn-drive" onclick="sendDataToSheet()">
+                <span>☁️</span> 同步 Google Drive excel 試算表
+            </button> -->
+        </div>
+    </div>
+
+    <div id="clientModal" class="modal">
+        <div class="modal-content">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 20px;">
+                <h3 style="border:none;">檢視客戶資料庫</h3>
+                <div>
+                    <button class="btn" style="background:#3498db; color:white;" onclick="syncCloudAll(this)">☁️
+                        從雲端更新</button>
+                    <button class="btn" onclick="closeClientDB()" style="background:#666; color:white;">✕ 關閉</button>
+                </div>
+            </div>
+            <div class="db-controls">
+                <input type="text" id="client_search" class="search-input" placeholder="🔍 搜尋代碼或品牌..."
+                    oninput="handleClientSearch()">
+                <span id="client_db_info" style="font-size: 13px; color: #666;"></span>
+            </div>
+            <table class="db-table">
+                <thead>
+                    <tr>
+                        <th onclick="handleClientSort('group')">組別 ↕</th>
+                        <th onclick="handleClientSort('code')">代碼 ↕</th>
+                        <th onclick="handleClientSort('brand')">品牌 ↕</th>
+                        <th onclick="handleClientSort('date')">日期 ↕</th>
+                        <th>備註</th>
+                    </tr>
+                </thead>
+                <tbody id="client_tbody"></tbody>
+            </table>
+            <div id="client_pagination" class="pagination"></div>
+        </div>
+    </div>
+
+    <div id="machineModal" class="modal">
+        <div class="modal-content">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 20px;">
+                <h3 style="border:none;">檢視機台資料庫</h3>
+                <div>
+                    <button class="btn" style="background:#3498db; color:white;" onclick="syncCloudAll(this)">☁️
+                        從雲端更新</button>
+                    <button class="btn" onclick="closeMachineDB()" style="background:#666; color:white;">✕ 關閉</button>
+                </div>
+            </div>
+            <div class="db-controls">
+                <input type="text" id="machine_search" class="search-input" placeholder="🔍 搜尋規格或備註..."
+                    oninput="handleMachineSearch()">
+                <span id="machine_db_info" style="font-size: 13px; color: #666;"></span>
+            </div>
+            <table class="db-table">
+                <thead>
+                    <tr>
+                        <th onclick="handleMachineSort('type')">種類 ↕</th>
+                        <th onclick="handleMachineSort('spec')">規格 ↕</th>
+                        <th onclick="handleMachineSort('fee')">工繳 ↕</th>
+                        <th onclick="handleMachineSort('capa')">日產能 ↕</th>
+                        <th onclick="handleMachineSort('date')">日期 ↕</th>
+                        <th>備註</th>
+                    </tr>
+                </thead>
+                <tbody id="machine_tbody"></tbody>
+            </table>
+            <div id="machine_pagination" class="pagination"></div>
+        </div>
+    </div>
+
+    <div id="yarnModal" class="modal">
+        <div class="modal-content">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 20px;">
+                <h3 style="border:none;">檢視紗線資料庫 (規格主檔 + 報價紀錄)</h3>
+                <div>
+                    <button class="btn" style="background:#3498db; color:white;" onclick="syncCloudAll(this)">☁️
+                        從雲端更新</button>
+                    <button class="btn" onclick="closeYarnDB()" style="background:#666; color:white;">✕ 關閉</button>
+                </div>
+            </div>
+
+            <div class="db-controls">
+                <input type="text" id="db_search" class="search-input" placeholder="🔍 搜尋規格名稱或紗廠關鍵字..."
+                    oninput="handleDBSearch()">
+                <span id="db_info" style="font-size: 13px; color: #666;"></span>
+            </div>
+            <table class="db-table db-unset" id="db_table">
+                <thead>
+                    <tr>
+                        <th style="font-size:14px;width: 15%;" onclick="handleSort('spec')">紗支規格 ↕</th>
+                        <th style="font-size:14px;width: 10%;">成分比例</th>
+                        <th style="font-size:14px;width: 75%;">報價組合細節</th>
+                    </tr>
+                </thead>
+                <tbody id="db_tbody"></tbody>
+            </table>
+            <div id="db_pagination" class="pagination"></div>
+        </div>
+    </div>
+    <div id="loadingOverlay">
+        <div class="spinner"></div>
+        <div style="font-weight: bold; color: var(--primary);">資料同步中，請稍候...</div>
+    </div>
+
+    <script>
+        /* --- 1. 資料庫初始化 --- */
+        let yarnDB = JSON.parse(localStorage.getItem('yarn_db_v3')) || [
+            {
+                id: "T75D36F",
+                spec: "T75D/36F DTY SD",
+                components: [{ name: 'Polyester', ratio: 1.0 }],
+                price_history: [
+                    { history_id: "H101", date: "2026-03-15", supplier: "Formosa VN", origin: "VN", currency: 'USD', price: 1.95, note: "越南遠東報價", rate: 32.5 },
+                    { history_id: "H102", date: "2026-03-10", supplier: "恆逸化工", origin: "CN", currency: 'NTD', price: 62.5, note: "中國平湖廠", rate: 1 },
+                    { history_id: "H103", date: "2026-03-18", supplier: "南亞塑膠", origin: "TW", currency: 'NTD', price: 68.0, note: "台灣本地現貨", rate: 1 }
+                ]
+            },
+            {
+                id: "OP40D",
+                spec: "OP40D",
+                components: [{ name: 'OP', ratio: 1.0 }],
+                price_history: [
+                    { history_id: "H201", date: "2026-03-12", supplier: "曉星(HYOSUNG)", origin: "VN", currency: 'USD', price: 6.8, note: "美金報價含運", rate: 32.5 },
+                    { history_id: "H202", date: "2026-03-05", supplier: "東華合纖", origin: "TW", currency: 'NTD', price: 215, note: "台灣產地", rate: 1 },
+                    { history_id: "H203", date: "2026-02-28", supplier: "華峰氨綸", origin: "CN", currency: 'NTD', price: 198, note: "中國產地大宗", rate: 1 }
+                ]
+            },
+            {
+                id: "C30S1",
+                spec: "C30S/1 Combed",
+                components: [{ name: 'Cotton', ratio: 1.0 }],
+                price_history: [
+                    { history_id: "H301", date: "2026-03-14", supplier: "天虹紡織", origin: "VN", currency: 'USD', price: 3.45, note: "越南美金報價", rate: 32.5 },
+                    { history_id: "H302", date: "2026-03-19", supplier: "大東紡織", origin: "TW", currency: 'NTD', price: 115, note: "台灣高規格精梳棉", rate: 1 }
+                ]
+            },
+            {
+                id: "TC653530S",
+                spec: "TC65/35 30S",
+                components: [{ name: 'Polyester', ratio: 0.65 }, { name: 'Cotton', ratio: 0.35 }],
+                price_history: [
+                    { history_id: "H401", date: "2026-03-11", supplier: "江蘇申久", origin: "CN", currency: 'NTD', price: 82.5, note: "離岸含稅價", rate: 1 },
+                    { history_id: "H402", date: "2026-03-17", supplier: "越南百隆", origin: "VN", currency: 'USD', price: 2.55, note: "美金報價", rate: 32.5 }
+                ]
+            }
+        ];
+
+        let clientDB = JSON.parse(localStorage.getItem('client_db_v1')) || [
+            { group: "C1", code: "048E", brand: "Columbia", note: "VIP客戶", date: "2026-02-27" },
+            { group: "C2", code: "353E", brand: "The North Face", note: "VIP客戶", date: "2026-02-27" },
+            { group: "E", code: "588E", brand: "Under Armor", note: "VIP客戶", date: "2026-02-27" }
+        ];
+
+        let machineDB = JSON.parse(localStorage.getItem('machine_db_v1')) || [
+            { id: "w2832", type: "warp_knitting", spec: "28G / 32\"", fee: 50, capa: 30, note: "常用機台", date: "2026-02-27" },
+            { id: "w3232", type: "warp_knitting", spec: "32G / 32\"", fee: 50, capa: 30, note: "常用機台", date: "2026-02-27" },
+            { id: "f16", type: "flat_knitting_yoko", spec: "16G", fee: 50, capa: 30, note: "常用機台", date: "2026-02-27" },
+            { id: "t2430", type: "terry_knitting", spec: "24G / 30\"", fee: 50, capa: 30, note: "常用機台", date: "2026-02-27" },
+            { id: "c1824", type: "circular_knitting_tai", spec: "18G / 24\"", fee: 50, capa: 30, note: "常用機台", date: "2026-02-27" },
+            { id: "s2832", type: "single_knit_open", spec: "28G / 32\"", fee: 50, capa: 30, note: "常用機台", date: "2026-02-27" },
+            { id: "d1872", type: "double_knit", spec: "18G / 72\"", fee: 50, capa: 30, note: "常用機台", date: "2026-02-27" },
+            { id: "s2872", type: "single_knit_open", spec: "28G / 72\"", fee: 50, capa: 30, note: "常用機台", date: "2026-02-27" },
+            { id: "r18", type: "rib_knitting", spec: "18G / 15\"", fee: 50, capa: 30, note: "常用機台", date: "2026-02-27" }
+        ];
+
+        // 共通全域變數
+        let filteredYarn = [...yarnDB], filteredClient = [...clientDB], filteredMachine = [...machineDB];
+        let yarnPage = 1, clientPage = 1, machinePage = 1;
+        const rowsPerPage = 10;
+        let yarnSort = { key: null, dir: 'asc' }, clientSort = { key: null, dir: 'asc' }, machineSort = { key: null, dir: 'asc' };
+        let subSortConfig = { key: 'date', dir: 'desc' };
+        // --- 2. 下拉選單連動功能 ---
+        const EN_NAME_MAP = {
+            machines: {
+                warp_knitting: 'Warp Knit',
+                flat_knitting_yoko: 'Flat Knit',
+                terry_knitting: 'Terry',
+                circular_knitting_tai: 'Circular Knit',
+                single_knit: 'Single Jersey',
+                single_knit_open: 'Single Jersey',
+                double_knit: 'Double Knit',
+                rib_knitting: 'Rib'
+            },
+            finishing: {
+                //特殊後處理
+                '熱燙': 'Heat Set',
+                '吸濕': 'Wicking',
+                '快乾': 'Quick Dry',
+                '抗菌': 'Anti-Bacterial',
+                '防臭': 'Anti-Odor',
+                '防霉': 'Anti-Mold',
+                '抗靜電': 'Anti-Static',
+                '抗UV': 'Anti-UV',
+                '防勾紗': 'Anti-Pilling',
+                '防火': 'Fire Retardant',
+                '潑水': 'Water Repellent',
+                '超潑水': 'DWR',
+                '貼合': 'Bonded',
+                '紙印': 'Paper Print',
+                '濕印': 'Wet Print',
+                '耐磨': 'Abrasion Resistant',
+                '磨毛': 'Peached',
+                '刷毛': 'Brushed',
+                '壓花': 'Embossed',
+                '壓光': 'Cire',
+                // 一般後處理
+                '單染': 'Single Dye',
+                '雙染': 'Double Dye',
+                '單磨': 'Peached',
+                '雙磨': '2side Peached',
+                '單刷': 'Brushed',
+                '雙刷': '2side Brushed',
+                '背刷': 'Back Brushed',
+                '搖粒': 'Fleece'
+            }
+        };
+
+        function updateEnglishName() {
+            const mId = document.getElementById('p_machine_select').value;
+            const machine = machineDB.find(m => m.id === mId);
+            let mNameEn = machine ? (EN_NAME_MAP.machines[machine.type] || "") : "";
+            let generalEn = [];
+            let specialEn = [];
+
+            // 1. 一般後加工 (Dye process checkboxes)
+            const dpChecks = document.querySelectorAll('#dye_process input:checked');
+            dpChecks.forEach(c => {
+                const term = EN_NAME_MAP.finishing[c.value];
+                if (term && !generalEn.includes(term)) generalEn.push(term);
+            });
+
+            // 2. 特殊後加工 (Special process checkboxes + selection)
+            const spChecks = document.querySelectorAll('#special_process input:checked');
+            spChecks.forEach(c => {
+                const term = EN_NAME_MAP.finishing[c.value];
+                if (term && !specialEn.includes(term)) specialEn.push(term);
+            });
+
+            const ptVal = document.getElementById('d_process_type').value;
+            if (ptVal !== "無") {
+                const term = EN_NAME_MAP.finishing[ptVal];
+                if (term && !specialEn.includes(term)) specialEn.push(term);
+            }
+
+            let finalNameEn = mNameEn;
+            if (generalEn.length > 0) {
+                finalNameEn += (finalNameEn ? " " : "") + generalEn.join(" ");
+            }
+            if (specialEn.length > 0) {
+                finalNameEn += (finalNameEn ? " + " : "") + specialEn.join(" ");
+            }
+            finalNameEn = finalNameEn.trim();
+            if (document.getElementById('f_name_en')) {
+                document.getElementById('f_name_en').value = finalNameEn;
+            }
+            if (document.getElementById('f_name_en_display')) {
+                document.getElementById('f_name_en_display').innerText = '英文品名：' + finalNameEn;
+            }
+        }
+
+        function updateSelectOptions() {
+            // 更新報價單主頁客戶選單
+            const cSelect = document.getElementById('client_select');
+            cSelect.innerHTML = '<option value="" selected>--請選擇客戶--</option>';
+            clientDB.forEach((c) => {
+                const opt = document.createElement('option');
+                opt.value = c.code;
+                opt.textContent = c.code;
+                cSelect.appendChild(opt);
+            });
+
+            // 更新報價單主頁機台選單
+            const mSelect = document.getElementById('p_machine_select');
+            mSelect.innerHTML = '<option value="" selected>--請選擇機台規格--</option>';
+            machineDB.forEach((m, i) => {
+                const opt = document.createElement('option');
+                opt.value = m.id;
+                const typeNames = { warp_knitting: '經編', flat_knitting_yoko: '橫編YOKO', terry_knitting: '毛巾', circular_knitting_tai: '台車', single_knit: '單面', single_knit_open: '單面大剖', double_knit: '雙面', rib_knitting: '螺紋' };
+                opt.textContent = `${typeNames[m.type] || m.type} - ${m.spec}`;
+                mSelect.appendChild(opt);
+            });
+        }
+
+        function autoFillClient(select) {
+            const client = clientDB.find(c => c.code === select.value);
+            if (client) {
+                document.getElementById('f_client_group').value = client.group;
+                document.getElementById('f_brand').value = client.brand;
+                updateEnglishName(); // 確保重新整理
+            }
+        }
+
+
+        function autoFillMachine(select) {
+            machineDB.forEach((item) => {
+                if (item.id === select.value) {
+                    document.getElementById('p_spec').value = item.spec;
+                    document.getElementById('p_knit_fee').value = item.fee;
+                    document.getElementById('p_capa').value = item.capa;
+                    document.getElementById('p_note').value = item.note;
+                    updateEnglishName();
+                    calc();
+                }
+            })
+        }
+
+        /* --- 3. 客戶/機台資料庫增刪改查 --- */
+        // [註: 此部分維持原本分頁與搜尋邏輯]
+        function openClientDB() { document.getElementById('clientModal').style.display = 'block'; handleClientSearch(); }
+        function closeClientDB() { document.getElementById('clientModal').style.display = 'none'; resetClientForm(); updateSelectOptions(); }
+
+        function handleClientSearch() {
+            const t = document.getElementById('client_search').value.toLowerCase();
+            filteredClient = clientDB.filter(c =>
+                (c.code || '').toLowerCase().includes(t) ||
+                (c.brand || '').toLowerCase().includes(t)
+            );
+            clientPage = 1; renderClientTable();
+        }
+
+        function renderClientTable() {
+            const tbody = document.getElementById("client_tbody");
+            const start = (clientPage - 1) * rowsPerPage;
+            const data = filteredClient.slice(start, start + rowsPerPage);
+            tbody.innerHTML = data.map(c => {
+                const idx = clientDB.indexOf(c);
+                return `<tr><td>${c.group}</td><td>${c.code}</td><td>${c.brand}</td><td>${c.date}</td><td>${c.note}</td></tr>`;
+            }).join('');
+            renderPagination("client_pagination", filteredClient.length, clientPage, p => { clientPage = p; renderClientTable(); });
+            document.getElementById("client_db_info").innerText = `共 ${filteredClient.length} 筆資料`;
+        }
+
+
+
+        function openMachineDB() { document.getElementById('machineModal').style.display = 'block'; handleMachineSearch(); }
+        function closeMachineDB() { document.getElementById('machineModal').style.display = 'none'; resetMachineForm(); updateSelectOptions(); }
+
+        function handleMachineSearch() {
+            const t = document.getElementById('machine_search').value.toLowerCase();
+            filteredMachine = machineDB.filter(m =>
+                (m.spec || '').toLowerCase().includes(t) ||
+                (m.note || '').toLowerCase().includes(t)
+            );
+            machinePage = 1; renderMachineTable();
+        }
+
+        function renderMachineTable() {
+            const tbody = document.getElementById("machine_tbody");
+            const start = (machinePage - 1) * rowsPerPage;
+            const data = filteredMachine.slice(start, start + rowsPerPage);
+            tbody.innerHTML = data.map(m => {
+                const idx = machineDB.indexOf(m);
+                const typeNames = { warp_knitting: '經編', flat_knitting_yoko: '橫編YOKO', terry_knitting: '毛巾', circular_knitting_tai: '台車', single_knit: '單面', single_knit_open: '單面大剖', double_knit: '雙面', rib_knitting: '螺紋' };
+                return `<tr><td>${typeNames[m.type] || m.type}</td><td>${m.spec}</td><td>${m.fee}</td><td>${m.capa}</td><td>${m.date}</td><td>${m.note}</td></tr>`;
+            }).join('');
+            renderPagination("machine_pagination", filteredMachine.length, machinePage, p => { machinePage = p; renderMachineTable(); });
+            document.getElementById("machine_db_info").innerText = `共 ${filteredMachine.length} 筆資料`;
+        }
+
+
+
+        /* --- 4. 紗線資料庫邏輯 --- */
+        function openYarnDB() { document.getElementById('yarnModal').style.display = 'block'; handleDBSearch(); }
+        function closeYarnDB() { document.getElementById('yarnModal').style.display = 'none'; resetDBForm(); updateAllSelects(); }
+
+        function handleDBSearch() {
+            const term = document.getElementById('db_search').value.toLowerCase();
+            renderDBTable(); // 內部執行過濾邏輯
+        }
+        /* --- 全域變數新增：記錄目前展開的規格索引 --- */
+        let currentOpenIdx = null;
+        function renderDBTable() {
+            console.log('渲染殺價資料庫');
+            const tbody = document.getElementById("db_tbody");
+            tbody.innerHTML = "";
+            const term = document.getElementById('db_search').value.toLowerCase();
+
+            const filteredMasters = yarnDB.filter(y => {
+                const nameMatch = (y.spec || '').toLowerCase().includes(term);
+                const brandMatch = (y.price_history || []).some(h => {
+                    return (h.supplier || '').toLowerCase().includes(term)
+                });
+                return nameMatch || brandMatch;
+            });
+
+            if (filteredMasters.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;">查無符合條件的紗線</td></tr>';
+                return;
+            }
+
+            filteredMasters.forEach((y) => {
+                const yIdx = yarnDB.indexOf(y);
+                const compText = y.components.map(c => Math.round(c.ratio * 100) + '%' + c.name).join('+');
+                // 【關鍵修改】：預設按照 subSortConfig 進行排序
+                const sortedHistory = [...y.price_history].sort((a, b) => {
+                    let v1 = a[subSortConfig.key], v2 = b[subSortConfig.key];
+                    if (subSortConfig.key === 'price') { v1 = parseFloat(v1); v2 = parseFloat(v2); }
+                    if (subSortConfig.dir === 'asc') return v1 > v2 ? 1 : -1;
+                    return v1 < v2 ? 1 : -1;
+                });
+                // 判斷這一列是否應該保持展開
+                const isOpen = (currentOpenIdx === yIdx) ? "open" : "";
+
+                const masterRow = document.createElement("tr");
+                masterRow.style.backgroundColor = "#fdfdfd";
+                masterRow.innerHTML = `
+                    <td style="font-weight:bold; font-size:12px;">${y.spec}</td>
+                    <td><small>${compText}</small></td>
+                    <td>
+                        <details name="yarn-detail" ${isOpen} ontoggle="if(this.open) currentOpenIdx = ${yIdx}">
+                            <summary style="font-size:12px; color:var(--accent);">檢視報價組合(共${sortedHistory.length}筆)</summary>
+                            <table style="width:100%; font-size:12px; border:1px solid #eee;border-collapse: collapse;">
+                                <thead style="background:#f1f1f1;">
+                                    <tr>
+                                        <th onclick="handleSubSort('brand')">廠牌 ↕</th>
+                                        <th onclick="handleSubSort('origin')">產地</th>
+                                        <th onclick="handleSubSort('currency')">幣別 ↕</th>
+                                        <th onclick="handleSubSort('price')">單價 ↕</th>
+                                        <th onclick="handleSubSort('date')">日期 ↕</th>
+                                        <th>備註</th>
+                                        <th>操作</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    ${sortedHistory.map((h, hIdx) => `
+                                        <tr>
+                                            <td>${h.supplier}</td>
+                                            <td>${h.origin}</td>
+                                            <td>${h.currency}</td><td style="color:orange; font-weight:bold;">${h.price}</td>
+                                            <td>${h.date}</td><td><small>${h.note || '-'}</small></td>
+                                        </tr>
+                                    `).join('')}
+                                </tbody>
+                            </table>
+                        </details>
+                    </td>
+                `;
+                tbody.appendChild(masterRow);
+            });
+            document.getElementById("db_info").innerText = `顯示 ${filteredMasters.length} 項紗線規格`;
+        }
+        // 處理子表格標題點擊排序
+        function handleSubSort(key) {
+            if (subSortConfig.key === key) {
+                subSortConfig.dir = subSortConfig.dir === 'asc' ? 'desc' : 'asc';
+            } else {
+                subSortConfig.key = key;
+                subSortConfig.dir = 'asc';
+            }
+            renderDBTable();
+        }
+
+        function resetDBForm() {
+            // 唯讀模式，無需清除表單
+        }
+
+        /* --- 5. 報價單動態行編輯與計算 --- */
+        function updateAllSelects() { document.querySelectorAll(".y_spec_master").forEach(select => refreshYarnMasterSelect(select)); }
+
+        function refreshYarnMasterSelect() {
+            const datalist = document.getElementById('yarnList');
+            datalist.innerHTML = '';
+            // 針對規格名稱 (spec) 進行字母排序
+            const sortedDB = [...yarnDB].sort((a, b) => (a.spec || "").localeCompare(b.spec || ""));
+            sortedDB.forEach(y => {
+                if (y && y.spec) {
+                    const opt = document.createElement('option');
+                    opt.value = y.spec;
+                    datalist.appendChild(opt);
+                }
+            });
+        }
+
+        function filterYarnMaster(input) {
+            const term = input.value.toLowerCase();
+            const select = input.nextElementSibling;
+            refreshYarnMasterSelect(select, term);
+        }
+
+        function addYarnRow(item = '') {
+            const container = document.getElementById("yarn-list"), row = document.createElement("div");
+            row.className = "yarn-row";
+            row.innerHTML = `
+                <div class="yarn-main-inputs" style="grid-template-columns: 2fr 1.5fr 1fr 1.5fr 1fr 1fr 45px;">
+                    <div class="yarn-select-group">
+                        <label>紗支名稱 
+                            <span class="manual-badge" style="display:none;">[手動]</span>
+                            <span class="aligned-badge" style="display:none;">[資料庫已對齊]</span>
+                        </label>
+                        <div style="display:flex; gap:2px;">
+                            <input type="text" class="y_spec_master" list="yarnList" oninput="updatePriceOptions(this)" placeholder="輸入規格 或 選擇..." style="flex:1;">
+                            <button class="btn" style="padding: 2px 6px; font-size: 12px; background: #3498db; color: white;" onclick="openYarnBrowser(this)">🔍</button>
+                        </div>
+                    </div>
+                    <div><label>報價組合</label><select class="y_price_combo" onchange="syncPriceCombo(this)">
+                        <option value="">--請先選規格--</option></select></div>
+                    <div><label>比例(%)</label><input type="number" class="y_ratio" value="${item.ratio_percent || 0}" oninput="calc()"></div>
+                    <div><label>廠牌_產地</label><input type="text" value="${item.quote_snapshot?.supplier || ''}_${item.quote_snapshot?.origin || ''}" class="y_supplier"></div>
+                    <div><label>單價(NTD)</label>
+                        <input type="number" class="y_price_per_kg" oninput="calc()" value="${item.quote_snapshot?.price || 0}">
+                    </div>
+                    <div><label>成本(NTD/KG)</label><input type="number" value="${item.cost_contribution_kg || 0}" class="y_cost" disabled style="background:#eee"></div>
+                    <button class="btn btn-del" onclick="this.closest('.yarn-row').remove(); calc();">✕</button>
+                </div>
+                <div class="yarn-note-row">
+                    <input type="text" class="y_row_note" value="${item.note || ''}" placeholder="報價備註">
+                    <input type="hidden" class="y_master_id" value="${item.master_id || ''}">
+                </div>`;
+            container.appendChild(row);
+
+            let masterSelect = row.querySelector(".y_spec_master");
+
+            // 步驟 1: 填充規格選單 (全域一次性)
+            // refreshYarnMasterSelect(); // 已在 fetchDB 執行一次
+
+            // 步驟 2: 如果有舊資料，設定規格並觸發組合更新
+            if (item && item.spec) {
+                row.querySelector(".y_spec_master").value = item.spec;
+                // 傳入整個 item，讓 updatePriceOptions 進行快照比對
+                updatePriceOptions(row.querySelector(".y_spec_master"), item);
+            }
+        }
+
+        function toggleOriginAll(allCb) {
+            document.querySelectorAll('.origin-ch').forEach(cb => cb.checked = allCb.checked);
+            document.querySelectorAll('.y_spec_master').forEach(select => {
+                if (select.value) updatePriceOptions(select);
+            });
+        }
+
+        let activeYarnRow = null;
+        function openYarnBrowser(btn) {
+            activeYarnRow = btn.closest('.yarn-row');
+            document.getElementById('yarnBrowseModal').style.display = 'block';
+            document.getElementById('yarnBrowseSearch').value = '';
+            filterBrowseList();
+            document.getElementById('yarnBrowseSearch').focus();
+        }
+
+        function closeYarnBrowser() {
+            document.getElementById('yarnBrowseModal').style.display = 'none';
+            activeYarnRow = null;
+        }
+
+        function filterBrowseList() {
+            const term = document.getElementById('yarnBrowseSearch').value.toLowerCase();
+            const container = document.getElementById('yarnBrowseList');
+            container.innerHTML = '';
+
+            // 取得所有唯一規格並排序
+            const specs = [...new Set(yarnDB.map(y => y.spec))].sort((a, b) => (a || "").localeCompare(b || ""));
+
+            specs.forEach(spec => {
+                if (spec.toLowerCase().includes(term)) {
+                    const div = document.createElement('div');
+                    div.style = "padding: 10px; border-bottom: 1px solid #f0f0f0; cursor: pointer; transition: background 0.2s;";
+                    div.innerHTML = `<div style="font-weight:bold; font-size:13px;">${spec}</div>`;
+                    div.onmouseover = () => div.style.background = '#f0f7ff';
+                    div.onmouseout = () => div.style.background = 'transparent';
+                    div.onclick = () => selectBrowseYarn(spec);
+                    container.appendChild(div);
+                }
+            });
+
+            if (container.innerHTML === '') {
+                container.innerHTML = '<div style="padding:20px; text-align:center; color:#999;">查無匹配項</div>';
+            }
+        }
+
+        function selectBrowseYarn(spec) {
+            if (activeYarnRow) {
+                const input = activeYarnRow.querySelector('.y_spec_master');
+                input.value = spec;
+                updatePriceOptions(input);
+                closeYarnBrowser();
+                calc();
+            }
+        }
+
+        function refreshAllPriceCombos() {
+            const allCb = document.getElementById('origin_all');
+            const chs = document.querySelectorAll('.origin-ch');
+            const checkedCount = document.querySelectorAll('.origin-ch:checked').length;
+            allCb.checked = (checkedCount === chs.length);
+            allCb.indeterminate = (checkedCount > 0 && checkedCount < chs.length);
+
+            document.querySelectorAll('.y_spec_master').forEach(select => {
+                if (select.value) updatePriceOptions(select);
+            });
+        }
+
+        function updatePriceOptions(masterSelect, itemFromRecord = null) {
+            const specName = masterSelect.value;
+            const row = masterSelect.closest('.yarn-row');
+            const comboSelect = row.querySelector('.y_price_combo');
+            const mBadge = row.querySelector('.manual-badge');
+            const aBadge = row.querySelector('.aligned-badge');
+
+            // 找尋是否有匹配的資料庫 ID
+            const masterData = yarnDB.find(y => y.spec === specName);
+            const masterId = masterData ? masterData.id : "";
+
+            row.querySelector('.y_master_id').value = masterId;
+
+            // 更新視覺狀態
+            if (masterData) {
+                mBadge.style.display = 'none';
+                aBadge.style.display = 'inline';
+                masterSelect.classList.remove('manual');
+                masterSelect.classList.add('matched');
+            } else {
+                mBadge.style.display = specName ? 'inline' : 'none';
+                aBadge.style.display = 'none';
+                masterSelect.classList.remove('matched');
+                masterSelect.classList.add('manual');
+            }
+
+            comboSelect.innerHTML = '<option value="">--選擇報價組合--</option>';
+
+            const allowedOrigins = Array.from(document.querySelectorAll('.origin-ch:checked')).map(cb => cb.value);
+
+            if (masterData) {
+                const sortedHistory = [...masterData.price_history].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+
+                sortedHistory.forEach((h) => {
+                    // 如果有勾選產地篩選
+                    if (allowedOrigins.length > 0) {
+                        const hOrigin = (h.origin || 'OTHER').toUpperCase();
+                        if (!allowedOrigins.includes(hOrigin)) return;
+                    }
+
+                    const label = `${h.origin} ${h.supplier} (${formatDate(h.date)}) - ${h.currency}${h.price}`;
+                    const opt = new Option(label, h.history_id);
+
+                    if (itemFromRecord && itemFromRecord.quote_snapshot) {
+                        if (h.history_id === itemFromRecord.quote_snapshot.history_id) {
+                            opt.selected = true;
+                        }
+                    }
+                    comboSelect.add(opt);
+                });
+            } else {
+                comboSelect.innerHTML = '<option value="">(查無資料庫紀錄)</option>';
+            }
+        }
+
+        function syncPriceCombo(comboSelect) {
+            const row = comboSelect.closest('.yarn-row');
+            const historyId = comboSelect.value;
+            const masterId = row.querySelector('.y_master_id').value;
+
+            // 安全檢查：若未選擇組合則不執行
+            if (!masterId || !historyId) return;
+
+            // 2. 透過 master_id 找到資料庫中正確的主檔資料
+            const masterData = yarnDB.find(y => y.id === masterId);
+
+            if (masterData) {
+                // 3. 使用 history_id 從該規格的歷史紀錄中精確查找
+                const history = masterData.price_history.find(h => h.history_id === historyId);
+
+                // 安全檢查：確保該 ID 確實存在於資料庫中
+                if (history) {
+                    const rate = parseFloat(document.getElementById('c_rate').value) || 29;
+
+                    // 4. 匯率換算邏輯
+                    let finalPrice = history.price;
+                    if (history.currency === 'USD') {
+                        finalPrice = history.price * rate; // 自動換算為 NTD
+                    }
+
+                    // 5. 更新前端顯示欄位
+                    row.querySelector('.y_supplier').value = `${history.supplier}_${history.origin}`;
+                    row.querySelector('.y_price_per_kg').value = finalPrice.toFixed(2);
+
+                    // 6. 更新隱藏的 master_id 確保資料關聯一致性
+                    row.querySelector('.y_master_id').value = masterId;
+
+                    // 7. 紀錄原始資訊於備註 (包含 history_id 供日後追蹤)
+                    row.querySelector('.y_row_note').value = `[ID: ${history.history_id}] ${history.date.split('T')[0].replace(/-/g, '/')} ${history.origin} ${history.supplier} ${history.currency}${history.price} ${history.note || ''}`;
+
+                    // 8. 觸發核心計算引擎重新計算總成本與報價
+                    calc();
+                }
+            }
+        }
+
+        function autoWeight() {
+            const f_w = parseFloat(document.getElementById("f_width").value) || 0, f_g = parseFloat(document.getElementById("f_gsm").value) || 0;
+            if (f_w && f_g) document.getElementById("f_yardweight").value = ((f_g * (f_w + 2)) / 43).toFixed(2);
+            const q_w = parseFloat(document.getElementById("q_width").value) || 0, q_g = parseFloat(document.getElementById("q_gsm").value) || 0;
+            if (q_w && q_g) document.getElementById("q_yardweight").value = ((q_g * (q_w + 2)) / 43).toFixed(2);
+            calc();
+        }
+
+        /* --- 產地批次更新邏輯 --- */
+        function handleOriginUpdate(originType) {
+            const rows = document.querySelectorAll(".yarn-row");
+            let updateCount = 0;
+            let skipCount = 0;
+
+            rows.forEach(row => {
+                const masterId = row.querySelector(".y_spec_master").value;
+                if (!masterId) return;
+
+                const masterData = yarnDB.find(y => y.id === masterId);
+                if (!masterData) return;
+
+                // 篩選符合產地的紀錄
+                let targetHistory = null;
+                if (originType === 'latest') {
+                    // 最新一筆 (不限產地)
+                    targetHistory = [...masterData.price_history].sort((a, b) => new Date(b.date) - new Date(a.date))[0];
+                } else {
+                    // 篩選指定產地，並取最新一筆
+                    const matches = masterData.price_history.filter(h => h.origin === originType);
+                    if (matches.length > 0) {
+                        targetHistory = matches.sort((a, b) => new Date(b.date) - new Date(a.date))[0];
+                    }
+                }
+
+                if (targetHistory) {
+                    const comboSelect = row.querySelector(".y_price_combo");
+                    // 重新填充下拉選單以確保包含該選項 (雖然通常已經有了)
+                    updatePriceOptions(row.querySelector(".y_spec_master"));
+
+                    // 設定選中的值
+                    comboSelect.value = targetHistory.history_id;
+                    // 觸發同步邏輯 (更新價格與備註)
+                    syncPriceCombo(comboSelect);
+                    updateCount++;
+                } else {
+                    skipCount++;
+                    console.warn(`規格 ${masterData.spec} 查無此產地 (${originType}) 之紗價，維持不變。`);
+                }
+            });
+
+            if (updateCount > 0) {
+                alert(`已成功更新 ${updateCount} 項紗線價格。${skipCount > 0 ? `\n(另有 ${skipCount} 項因查無對應產地價格而維持不變)` : ''}`);
+            } else if (skipCount > 0) {
+                alert(`查無任何符合 ${originType === 'latest' ? '新' : originType} 產地的價格紀錄，未進行更新。`);
+            }
+        }
+
+        function updateCheckText(groupId, displayId) {
+            const checks = Array.from(document.querySelectorAll(`#${groupId} input:checked`)).map(i => i.value);
+            document.getElementById(displayId).innerText = checks.length > 0 ? checks.join('+') : '尚未勾選';
+            updateEnglishName();
+            if (typeof calc === 'function') calc();
+        }
+
+        /* --- 6. 核心計算引擎 --- */
+        function calc() {
+            const rate = parseFloat(document.getElementById("c_rate").value) || 1;
+            const profit = (parseFloat(document.getElementById("c_profit").value) || 0) / 100;
+            const currency = document.getElementById("c_currency").value;
+            const term = document.getElementById("c_term").value;
+            const yWeight = parseFloat(document.getElementById("f_yardweight").value) || 0;
+            const loss = (parseFloat(document.getElementById("d_loss").value) || 0) / 100;
+
+            let yarnTotal = 0, ratioTotal = 0, compMap = {};
+            document.querySelectorAll(".yarn-row").forEach(r => {
+                const ratio = (parseFloat(r.querySelector(".y_ratio").value) || 0);
+                const price = parseFloat(r.querySelector(".y_price_per_kg").value) || 0;
+
+                // 關鍵修改：取得真正的 master_id (由隱藏欄位提供)
+                const masterId = r.querySelector(".y_master_id").value;
+
+                // 計算單項紗支成本
+                const cost = price * (ratio / 100);
+                const costInput = r.querySelector(".y_cost");
+                if (costInput) costInput.value = cost.toFixed(2);
+
+                ratioTotal += ratio;
+                yarnTotal += cost;
+
+                // 根據 masterId 尋找主檔並累加成分
+                if (masterId !== "" && ratio > 0) {
+                    try {
+                        // 在 yarnDB 中找出 ID 匹配的主檔
+                        const yarnMaster = yarnDB.find(y => y.id === masterId);
+
+                        if (yarnMaster && yarnMaster.components) {
+                            yarnMaster.components.forEach(c => {
+                                // 累加成分比例：(該紗佔布比例) * (該紗內的成分比例)
+                                compMap[c.name] = (compMap[c.name] || 0) + (ratio / 100) * c.ratio;
+                            });
+                        }
+                    } catch (e) {
+                        console.error("累加成分比例失敗:", e);
+                    }
+                }
+            });
+
+            const sumRatioEl = document.getElementById("sum_ratio");
+            sumRatioEl.innerText = ratioTotal;
+            sumRatioEl.style.color = ratioTotal === 100 ? 'green' : (ratioTotal > 100 ? 'red' : 'black');
+
+            document.getElementById("sum_cost_ntd").innerText = yarnTotal.toFixed(2);
+            const compStr = Object.entries(compMap).map(([n, r]) => `${Math.round(r * 100)}%${n}`).join('+');
+            document.getElementById("sum_composition").innerText = compStr || "未輸入比例";
+            document.getElementById("f_comp_text").value = compStr || "未輸入比例";
+
+            const gFee = parseFloat(document.getElementById("p_knit_fee").value) || 0;
+            const greigeCost = (yarnTotal / (1 - loss)) + gFee;
+            document.getElementById("p_greige_cost").value = greigeCost.toFixed(2);
+
+            const dFee = (parseFloat(document.getElementById("d_fee_base").value) || 0) +
+                (parseFloat(document.getElementById("d_fee_special").value) || 0) +
+                (parseFloat(document.getElementById("d_fee_process").value) || 0) +
+                (parseFloat(document.getElementById("d_fee_extra").value) || 0);
+            const totalMfg = greigeCost + dFee;
+            document.getElementById("d_cost").value = totalMfg.toFixed(2);
+
+            const other = (parseFloat(document.getElementById("c_admin_fee").value) || 0) +
+                (parseFloat(document.getElementById("c_trans_fee").value) || 0) +
+                (parseFloat(document.getElementById("c_test_fee").value) || 0);
+            const totalCostKG = totalMfg + other;
+            const totalCostY = totalCostKG * (yWeight / 1000);
+            document.getElementById("res_cost_ntd_kg").value = totalCostKG.toFixed(2);
+            document.getElementById("res_cost_ntd_y").value = totalCostY.toFixed(2);
+            document.getElementById("res_cost_usd_kg").value = (totalCostKG / rate).toFixed(2);
+            document.getElementById("res_cost_usd_y").value = (totalCostY / rate).toFixed(2);
+
+            let currY, currM;
+            const quoteBaseKG = totalCostKG * (1 + profit);
+            if (currency === "USD") {
+                currY = (totalCostY / rate) * (1 + profit);
+            } else if (currency === "VND") {
+                currY = (totalCostKG / 0.0012) * (yWeight / 1000) * (1 + profit);
+            } else {
+                currY = totalCostY * (1 + profit);
+            }
+            currM = currY / 0.9144;
+
+            document.getElementById("curr_title").innerText = `${currency} 報價`;
+            document.getElementById("curr_label_y").innerText = `${term} ${currency}/Y`;
+            document.getElementById("curr_label_meter").innerText = `${term} ${currency}/M`;
+            document.getElementById("res_quote_y").value = currY.toFixed(2);
+            document.getElementById("res_quote_m").value = currM.toFixed(2);
+        }
+
+        /* --- 7. 資料匯出與同步 --- */
+        function collectFormData() {
+            const now = new Date();
+            const datePrefix = now.toISOString().split('T')[0].replace(/-/g, '').slice(2);
+            const clientName = document.getElementById('client_select').value || "未命名客戶";
+            const fabricCode = document.getElementById('f_fab_code').value || "未知布號";
+            let composition_total = 0;
+            return {
+                action: window.editingFileId ? "update" : "create",
+                fileId: window.editingFileId || null,
+                fileName: `${datePrefix}_報價單_${clientName}_${fabricCode}.json`,
+                metadata: {
+                    quote_id: window.editingFileId || (fabricCode + "_" + Date.now()),
+                    quote_type: document.getElementById('quote_type').value,
+                    season: document.getElementById('season').value,
+                    dates: {
+                        created: document.getElementById('f_create_date').value,
+                        updated: new Date().toISOString(), // 儲存完整 ISO 格式
+                        valid_until: document.getElementById('c_valid_date').value,
+                        saved_at: new Date().toISOString()
+                    }
+                },
+                client: {
+                    name: clientName,
+                    brand: document.getElementById('f_brand').value,
+                    group: document.getElementById('f_client_group').value,
+                    fabric_code: fabricCode,
+                    customer_code: document.getElementById('f_customer_code').value,
+                    card_no: document.getElementById('f_card_no').value,
+                    fabric_name: document.getElementById('f_name').value,
+                    fabric_name_en: document.getElementById('f_name_en').value
+                },
+                images: {
+                    fabric: currentImages.fabric || [],
+                    dev: currentImages.dev || []
+                }, // 拆分圖片屬性
+                specifications: {
+                    actual: {
+                        width_inch: parseFloat(document.getElementById('f_width').value) || 0,
+                        gsm: parseFloat(document.getElementById('f_gsm').value) || 0,
+                        yard_weight_g: parseFloat(document.getElementById('f_yardweight').value) || 0,
+                        composition_text: document.getElementById('f_comp_text').value
+                    },
+                    requirement: {
+                        width_inch: parseFloat(document.getElementById('q_width').value) || 0,
+                        gsm: parseFloat(document.getElementById('q_gsm').value) || 0,
+                        yard_weight_g: parseFloat(document.getElementById('q_yardweight').value) || 0,
+                        composition_text: document.getElementById('q_comp_text').value
+                    }
+                },
+                yarn_analysis: {
+                    items: Array.from(document.querySelectorAll('.yarn-row')).map(r => {
+                        const specText = r.querySelector('.y_spec_master').value;
+                        const masterId = r.querySelector('.y_master_id').value;
+                        const hIdx = r.querySelector('.y_price_combo').value;
+                        const currentPrice = r.querySelector('.y_price_per_kg').value;
+                        const yarn_ratio = parseFloat(r.querySelector('.y_ratio').value) || 0;
+                        composition_total += yarn_ratio;
+                        // 1. 從資料庫找到對應的主檔與報價歷史快照
+                        let masterData = masterId ? yarnDB.find(y => y.id === masterId) : null;
+                        let historySnapshot = {};
+                        if (masterData && hIdx !== "") {
+                            const h = masterData.price_history.find((i) => {
+                                return i.history_id == hIdx;
+                            });
+
+                            if (h) {
+                                historySnapshot = {
+                                    history_id: h.history_id,
+                                    origin: h.origin,
+                                    supplier: h.supplier,
+                                    original_price: h.price,
+                                    price: parseFloat(currentPrice),
+                                    currency: h.currency,
+                                    date: h.date,
+                                    note: h.note || ''
+                                };
+                            }
+                        } else {
+                            // 手動輸入保底快照 (確保計算與導出有基礎資料)
+                            const sVal = r.querySelector('.y_supplier').value || "";
+                            const [supplier, origin] = sVal.includes('_') ? sVal.split('_') : [sVal, ""];
+                            historySnapshot = {
+                                history_id: "",
+                                origin: origin || "OTHER",
+                                supplier: supplier || "MANUAL",
+                                original_price: parseFloat(currentPrice) || 0,
+                                price: parseFloat(currentPrice) || 0,
+                                currency: "NTD",
+                                date: new Date().toISOString().split('T')[0],
+                                note: "手動輸入紀錄"
+                            };
+                        }
+
+                        return {
+                            master_id: masterId,
+                            spec: specText,
+                            // --- 變動資訊快照 (完整記錄資料庫當下的內容) ---
+                            quote_snapshot: historySnapshot,
+                            ratio_percent: parseFloat(r.querySelector('.y_ratio').value) || 0,
+                            cost_contribution_kg: parseFloat(r.querySelector('.y_cost').value) || 0,
+                            note: r.querySelector('.y_row_note').value // 業務備註
+
+                        };
+                    }),
+                    composition_total: composition_total
+                },
+                production: {
+                    machine: {
+                        machine_id: document.getElementById('p_machine_select').value,
+                        specification: document.getElementById('p_spec').value,
+                        density: {
+                            warp: parseFloat(document.getElementById('p_warp').value) || 0,
+                            weft: parseFloat(document.getElementById('p_weft').value) || 0
+                        },
+                        daily_capacity_kg: parseFloat(document.getElementById('p_capa').value) || 0
+                    },
+                    fees: {
+                        knitting_ntd_kg: parseFloat(document.getElementById('p_knit_fee').value) || 0,
+                        yarn_total_cost_kg: parseFloat(document.getElementById('sum_cost_ntd').innerText) || 0,
+                        greige_total_cost_kg: parseFloat(document.getElementById('p_greige_cost').value) || 0
+                    },
+                    note: document.getElementById('p_note').value
+                },
+                finishing: {
+                    process_flow: {
+                        standard: Array.from(document.querySelectorAll('#dye_process input:checked')).map(i => i.value),
+                        special: Array.from(document.querySelectorAll('#special_process input:checked')).map(i => i.value)
+                    },
+                    fees: {
+                        base_dyeing_ntd_kg: parseFloat(document.getElementById('d_fee_base').value) || 0,
+                        special_dyeing_ntd_kg: parseFloat(document.getElementById('d_fee_special').value) || 0,
+                        loss_percent: parseFloat(document.getElementById('d_loss').value) || 0
+                    },
+                    dyeing_total_cost_kg: parseFloat(document.getElementById('d_cost').value) || 0,
+                    special_process_type: document.getElementById('d_process_type').value,
+                    special_process_fee: document.getElementById('d_fee_process').value,
+                    chemicals_fee: document.getElementById('d_fee_extra').value,
+                    note: document.getElementById('d_note').value
+                },
+                commercial: {
+                    parameters: {
+                        expenses: {
+                            admin_fee: parseFloat(document.getElementById('c_admin_fee').value) || 0,
+                            transport_fee: parseFloat(document.getElementById('c_trans_fee').value) || 0,
+                            test_fee: parseFloat(document.getElementById('c_test_fee').value) || 0,
+                        },
+                        exchange_rate: parseFloat(document.getElementById('c_rate').value),
+                        profit_margin_percent: parseFloat(document.getElementById('c_profit').value) || 0,
+                        currency: document.getElementById('c_currency').value,
+                        trade_term: document.getElementById('c_term').value
+                    },
+                    costing: {
+                        cost_price_ntd_kg: parseFloat(document.getElementById('res_cost_ntd_kg').value) || 0,
+                        cost_price_ntd_yard: parseFloat(document.getElementById('res_cost_ntd_y').value) || 0,
+                        cost_price_usd_kg: parseFloat(document.getElementById('res_cost_usd_kg').value) || 0,
+                        cost_price_usd_yard: parseFloat(document.getElementById('res_cost_usd_y').value) || 0,
+                    },
+                    offering: {
+                        quoted_price_yard: parseFloat(document.getElementById('res_quote_y').value) || 0,
+                        quoted_price_meter: parseFloat(document.getElementById('res_quote_m').value) || 0
+                    },
+                    note: document.getElementById('c_note').value
+                }
+            };
+        }
+
+        function validateForm() {
+            const requiredFields = [
+                { id: 'client_select', label: '客戶選擇' },
+                { id: 'f_client_group', label: '組別' },
+                { id: 'f_brand', label: '品牌' },
+                { id: 'f_fab_code', label: '廠內布號' },
+                { id: 'f_name', label: '品名' },
+                { id: 'f_width', label: '幅寬' },
+                { id: 'f_gsm', label: '克重' },
+                { id: 'p_machine_select', label: '機台種類' }
+            ];
+
+            for (const field of requiredFields) {
+                const el = document.getElementById(field.id);
+                if (!el || !el.value || el.value.trim() === "") {
+                    alert(`請填寫必填欄位：${field.label}`);
+                    if (el) el.focus();
+                    return false;
+                }
+            }
+
+            // 紗支校驗
+            const yarnRows = document.querySelectorAll('.yarn-row');
+            if (yarnRows.length === 0) {
+                alert('請至少新增一項紗支分析');
+                return false;
+            }
+
+            for (let i = 0; i < yarnRows.length; i++) {
+                const row = yarnRows[i];
+                const specInput = row.querySelector('.y_spec_master');
+                const ratioInput = row.querySelector('.y_ratio');
+                const priceInput = row.querySelector('.y_price_per_kg');
+
+                const spec = specInput.value.trim();
+                const ratio = parseFloat(ratioInput.value);
+                const price = parseFloat(priceInput.value);
+
+                if (!spec) {
+                    alert(`第 ${i + 1} 項紗支名稱未填寫`);
+                    specInput.focus();
+                    return false;
+                }
+                if (isNaN(ratio) || ratio <= 0) {
+                    alert(`第 ${i + 1} 項紗支比例必須大於 0`);
+                    ratioInput.focus();
+                    return false;
+                }
+                if (isNaN(price) || price <= 0) {
+                    alert(`第 ${i + 1} 項紗支單價必須大於 0`);
+                    priceInput.focus();
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        const GAS_URL = 'https://script.google.com/macros/s/AKfycbxAXkWx1lzGsH0retqdMeCHKu5ae2G1W45oGrQa2J7vQ2bo7A9baKqp05on_AQ3uCY2Hw/exec';
+
+        async function uploadToSheet() {
+            if (!validateForm()) return;
+            const info = collectFormData();
+            const btn = document.querySelector('button[onclick="uploadToSheet()"]');
+            const loading = document.getElementById('loadingOverlay');
+            try {
+                loading.style.display = 'flex';
+                if (btn) btn.disabled = true;
+
+                // 1. 同步雲端資料庫 (紗價、客戶、機台)
+                await saveCloudDB('yarn', yarnDB);
+                await saveCloudDB('client', clientDB);
+                await saveCloudDB('machine', machineDB);
+
+                // 2. 上傳報價單
+                const payload = {
+                    ...info,
+                    action: window.editingFileId ? "update" : "create",
+                    fileId: window.editingFileId || null,
+                    fileName: `${info.client.fabric_code || 'NEW'}_${info.client.name}_${new Date().getTime()}.json`
+                };
+
+                const res = await fetch(GAS_URL, {
+                    method: "POST",
+                    body: JSON.stringify(payload)
+                });
+                const result = await res.json();
+
+                if (result.status === "Success") {
+                    alert("試算表同步成功！ID: " + result.id);
+                } else {
+                    throw new Error(result.message || "同步失敗");
+                }
+
+                setTimeout(() => {
+                    window.location.href = "fabric_quote_list_sheet.html";
+                }, 500);
+            } catch (err) {
+                console.error("上傳詳細錯誤:", err);
+                alert("上傳失敗，詳細資訊: " + err.message + "\n請確保 GAS 網址已更新，且已通過授權並設定為「任何人都能存取」(Anyone)。");
+                loading.style.display = 'none';
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        // 輔助函式：將 ISO 字串簡化為 YYYY-MM-DD 或保持原樣
+        function formatDate(str) {
+            if (!str || str === '-' || str === 0) return '-';
+            try {
+                const d = new Date(str);
+                if (isNaN(d.getTime())) return str;
+                return d.toISOString().split('T')[0];
+            } catch (e) { return str; }
+        }
+
+        async function fetchCloudDB(dbType) {
+            try {
+                const res = await fetch(`${GAS_URL}?action=get_db&dbType=${dbType}`);
+                const cloudData = await res.json();
+                // 只有當雲端有資料時才進行覆蓋，避免初始化時的空陣列洗掉本地已有資料
+                if (cloudData && Array.isArray(cloudData) && cloudData.length > 0) {
+                    if (dbType === 'yarn') {
+                        yarnDB = cloudData;
+                        localStorage.setItem('yarn_db_v3', JSON.stringify(yarnDB));
+                    } else if (dbType === 'client') {
+                        clientDB = cloudData;
+                        localStorage.setItem('fabric_client_db', JSON.stringify(clientDB));
+                    } else if (dbType === 'machine') {
+                        machineDB = cloudData;
+                        localStorage.setItem('fabric_machine_db', JSON.stringify(machineDB));
+                    }
+                }
+            } catch (e) {
+                console.error(`無法取得雲端 ${dbType} 資料庫，使用本地快取`, e);
+            }
+        }
+
+        async function saveCloudDB(dbType, data) {
+            try {
+                await fetch(GAS_URL, {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        action: 'save_db',
+                        dbType: dbType,
+                        data: data
+                    })
+                });
+            } catch (e) {
+                console.error(`同步 ${dbType} 資料庫失敗`, e);
+            }
+        }
+
+        function exportToPDF() { window.print(); }
+
+        // 保留原本的純資料導出作為備用，但現在主按鈕會呼叫 exportToTemplate
+        function exportExcel(data, sheetName, fileName) {
+            const ws = XLSX.utils.json_to_sheet(data);
+            const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, sheetName);
+            XLSX.writeFile(wb, `${fileName}_${new Date().toISOString().split('T')[0]}.xlsx`);
+        }
+
+        // --- 核心新功能：透過 ExcelJS 將資料匯入現有的 quote_template.xlsx ---
+        async function exportToTemplate() {
+            if (!validateForm()) return;
+            try {
+                const data = collectFormData();
+
+                // 1. 取得放在同目錄下的範本檔案
+                const response = await fetch('./quote_template.xlsx');
+                if (!response.ok) throw new Error("找不到 quote_template.xlsx 範本檔案，請確認檔案與網頁在同一資料夾。");
+                const arrayBuffer = await response.arrayBuffer();
+
+                // 2. 使用 XlsxPopulate 載入 workbook (它能完美保留原本所有的字型、匡線與顏色！)
+                const workbook = await XlsxPopulate.fromDataAsync(arrayBuffer);
+                const ws = workbook.sheet(0); // 第一個分頁
+
+                // --- 3. 客製化單一儲存格對應 (根據您的 Excel 佈局配置) ---
+                const mapping = {
+                    "B3": data.client?.name,
+                    "E3": (data.client?.fabric_code || "") + (data.client?.card_no ? '-' + data.client.card_no : ""),
+                    "H3": data.client?.brand,
+                    "B4": data.client?.fabric_name,
+                    "B6": data.specifications?.actual?.width_inch,
+                    "D6": data.specifications?.actual?.gsm,
+                    "B5": data.specifications?.requirement?.width_inch,
+                    "D5": data.specifications?.requirement?.gsm,
+                    "B16": data.production?.machine?.specification,
+                    "E16": data.production?.machine?.density?.weft,
+                    "G16": data.production?.machine?.density?.warp,
+                    "I16": data.production?.machine?.daily_capacity_kg + ' /天' || "/天",
+                    "E17": data.production?.fees?.knitting_ntd_kg,
+                    "G17": data.production?.fees?.greige_total_cost_kg,
+                    "B23": data.finishing?.fees?.base_dyeing_ntd_kg,
+                    "E23": data.finishing?.fees?.special_dyeing_ntd_kg,
+                    "B26": data.finishing?.fees?.loss_percent ? (data.finishing.fees.loss_percent / 100) : "",
+                    "H26": data.finishing?.dyeing_total_cost_kg,
+                    "G28": data.commercial?.parameters?.expenses?.admin_fee,
+                    "G29": data.commercial?.parameters?.expenses?.test_fee,
+                    "G30": data.commercial?.parameters?.expenses?.transport_fee,
+                    "G31": data.commercial?.parameters?.profit_margin_percent ? (data.commercial.parameters.profit_margin_percent / 100) : "",
+                    "G32": data.commercial?.parameters?.exchange_rate,
+                    "G34": data.commercial?.parameters?.trade_term,
+                    "G35": data.metadata?.dates?.valid_until,
+                    "I2": data.metadata?.dates?.created,
+                    "E38": data.client?.group + "-" + data.client?.name,
+                    "A28": data.commercial?.note,
+                };
+
+                // 將變數寫入主要儲存格 (xlsx-populate 的寫法是 cell("XX").value())
+                for (let c in mapping) {
+                    if (mapping[c] !== undefined && mapping[c] !== null && mapping[c] !== "") {
+                        ws.cell(c).value(mapping[c]);
+                    }
+                }
+
+                // --- 4. 紗線迴圈配置 (新範本：第8列到第12列為紗線 1~5) ---
+                const yarnRows = [8, 9, 10, 11, 12];
+                const yarns = data.yarn_analysis?.items || [];
+                yarnRows.forEach((r, idx) => {
+                    const yarn = yarns[idx];
+                    if (yarn) {
+                        ws.cell(`B${r}`).value(yarn.spec);
+                        ws.cell(`D${r}`).value(yarn.ratio_percent ? (yarn.ratio_percent / 100) : "");
+                        ws.cell(`F${r}`).value(yarn.quote_snapshot?.note || ""); // 備註
+                        ws.cell(`G${r}`).value(yarn.quote_snapshot?.origin || 0);
+                        ws.cell(`H${r}`).value(yarn.quote_snapshot?.currency || "NTD"); // 新增幣別
+                        ws.cell(`I${r}`).value(yarn.quote_snapshot?.price.toFixed(2) || 0);
+                        // 備註：J 列有內建公式 (=I*D*$G$32)，所以我們不需要強行覆蓋 J 欄成本！
+                        ws.cell(`K${r}`).value(yarn?.note || ""); //紗支備註
+
+                    }
+                });
+
+                // 注意：若範本內建大量公式，儲存時公式的結果在某些檢視器要重算才會顯示
+
+                // 5. 匯出檔案
+                const blob = await workbook.outputAsync();
+                const outFileName = `報價分析單_${data.client?.fabric_code || 'Export'}_${new Date().toISOString().split('T')[0]}.xlsx`;
+                saveAs(blob, outFileName);
+
+                alert("範本報價單已成功產生！");
+            } catch (err) {
+                console.error(err);
+                alert("匯出失敗：" + err.message);
+            }
+        }
+        function exportClientDB() { exportExcel(clientDB, "客戶資料庫", "Client_DB"); }
+        function exportMachineDB() { exportExcel(machineDB, "機台資料庫", "Machine_DB"); }
+
+        /* --- 8. 輔助工具函式 --- */
+        function renderPagination(id, total, current, callback) {
+            const container = document.getElementById(id), pageCount = Math.ceil(total / rowsPerPage);
+            container.innerHTML = "";
+            for (let i = 1; i <= pageCount; i++) {
+                const btn = document.createElement("button"); btn.innerText = i; btn.className = `page-btn ${i === current ? 'active' : ''}`;
+                btn.onclick = () => callback(i); container.appendChild(btn);
+            }
+        }
+
+        /* --- 9. 頁面初始化與編輯載入 --- */
+        window.onload = async () => {
+            // 本地優先：如果 localStorage 為空才從雲端抓取主資料庫
+            const hasLocalYarn = localStorage.getItem('yarn_db_v3');
+            const hasLocalClient = localStorage.getItem('fabric_client_db') || localStorage.getItem('client_db_v1');
+            const hasLocalMachine = localStorage.getItem('fabric_machine_db') || localStorage.getItem('machine_db_v1');
+
+            if (!hasLocalYarn || !hasLocalClient || !hasLocalMachine) {
+                console.log("偵測到本地無資料，自動執行雲端同步...");
+                await syncCloudAll();
+            } else {
+                console.log("使用本地快取資料載入。");
+            }
+
+            updateSelectOptions(); // 確保下拉選單已更新
+            const urlParams = new URLSearchParams(window.location.search);
+            const quoteId = urlParams.get('id');
+            const today = new Date().toISOString().split('T')[0];
+
+            if (!quoteId) {
+                document.getElementById('f_create_date').value = today;
+                document.getElementById('f_update_date').value = today;
+                const vDate = new Date(); vDate.setDate(vDate.getDate() + 15);
+                document.getElementById('c_valid_date').value = vDate.toISOString().split('T')[0];
+                addYarnRow();
+            } else {
+                window.editingFileId = quoteId;
+                try {
+                    const response = await fetch(`${GAS_URL}?id=${quoteId}`);
+                    const result = await response.json();
+                    if (result && result.data) renderDataToFields(result.data);
+                } catch (err) { alert("報價單載入失敗。"); }
+            }
+            updateSelectOptions();
+        };
+
+        // 手動同步所有資料庫
+        async function syncCloudAll(btn) {
+            const originalText = btn ? btn.innerText : "";
+            if (btn) { btn.disabled = true; btn.innerText = "同步中..."; }
+            try {
+                await Promise.all([
+                    fetchCloudDB('yarn'),
+                    fetchCloudDB('client'),
+                    fetchCloudDB('machine')
+                ]);
+                updateSelectOptions();
+                if (btn) alert("雲端同步完成！");
+            } catch (e) {
+                if (btn) alert("同步發生錯誤");
+            } finally {
+                if (btn) { btn.disabled = false; btn.innerText = originalText; }
+            }
+        }
+
+        function renderDataToFields(d) {
+            // 使用 setTimeout 確保在下一個 event loop 執行賦值
+            const today = new Date().toISOString().split('T')[0];
+            setTimeout(() => {
+                // 除錯：如果還是空值，檢查 options 清單
+                // [註: 此部分與原邏輯相同，將 JSON 內容映射回 DOM]
+                // client info
+
+                const clientNameShort = d.client.name.split(/[(（]/)[0].trim();
+                document.getElementById('client_select').value = clientNameShort || '-';
+                document.getElementById('f_client_group').value = d.client.group || '';
+                document.getElementById('f_brand').value = d.client.brand || '';
+                document.getElementById('f_fab_code').value = d.client.fabric_code || '';
+                if (document.getElementById('f_customer_code')) document.getElementById('f_customer_code').value = d.client.customer_code || '';
+                document.getElementById('f_card_no').value = d.client.card_no || '';
+                document.getElementById('f_name').value = d.client.fabric_name || '';
+                if (document.getElementById('f_name_en')) {
+                    document.getElementById('f_name_en').value = d.client.fabric_name_en || '';
+                    if (document.getElementById('f_name_en_display')) {
+                        document.getElementById('f_name_en_display').innerText = '英文品名：' + d.client.fabric_name_en || '';
+                    }
+                }
+                document.getElementById('quote_type').value = d.metadata?.quote_type || 'newQuote';
+                if (document.getElementById('season')) document.getElementById('season').value = d.metadata?.season || '';
+                document.getElementById('f_create_date').value = d.metadata.dates.created || '';
+                document.getElementById('f_update_date').value = today;
+                document.getElementById('c_valid_date').value = d.metadata.dates.valid_until || '';
+                // fabric info
+                document.getElementById('f_width').value = d.specifications.actual.width_inch || '';
+                document.getElementById('f_gsm').value = d.specifications.actual.gsm || '';
+                document.getElementById('f_yardweight').value = d.specifications.actual.yard_weight_g || '';
+                document.getElementById('f_comp_text').value = d.specifications.actual.composition_text || '';
+                document.getElementById('q_width').value = d.specifications.requirement.width_inch || '';
+                document.getElementById('q_gsm').value = d.specifications.requirement.gsm || '';
+                document.getElementById('q_yardweight').value = d.specifications.requirement.yard_weight_g || '';
+                document.getElementById('q_comp_text').value = d.specifications.requirement.composition_text || '';
+                document.getElementById('sum_composition').innerText = d.specifications.actual.composition_text || '';
+
+                // commercial (優先設定以便紗價換算)
+                document.getElementById('c_rate').value = d.commercial.parameters.exchange_rate.toFixed(1) || 32;
+                document.getElementById('c_currency').value = d.commercial.parameters.currency || 'USD';
+                document.getElementById('c_term').value = d.commercial.parameters.trade_term;
+                document.getElementById('c_profit').value = d.commercial.parameters.profit_margin_percent;
+                document.getElementById('c_valid_date').value = d.metadata.dates.valid_until;
+                document.getElementById('c_admin_fee').value = d.commercial.parameters.expenses.admin_fee || 0;
+                document.getElementById('c_trans_fee').value = d.commercial.parameters.expenses.transport_fee || 0;
+                document.getElementById('c_test_fee').value = d.commercial.parameters.expenses.test_fee || 0;
+                document.getElementById('c_note').value = d.commercial.note || '';
+
+                // yarn info
+                const yarnContainer = document.getElementById('yarn-list');
+                yarnContainer.innerHTML = '';
+                let ratioTotal = 0;
+                if (d.yarn_analysis?.items) d.yarn_analysis.items.forEach(item => {
+                    addYarnRow(item);
+                    ratioTotal += item.ratio_percent
+                });
+
+                document.getElementById('sum_ratio').innerText = ratioTotal;
+                document.getElementById('sum_ratio').style.color = ratioTotal === 100 ? 'green' : (ratioTotal > 100 ? 'red' : 'black');
+                document.getElementById('sum_cost_ntd').innerText = d.production?.fees?.yarn_total_cost_kg || 0;
+
+                // guage info
+                document.getElementById('p_spec').value = d.production?.machine?.specification || '';
+                document.getElementById('p_knit_fee').value = d.production?.fees?.knitting_ntd_kg?.toFixed(2) || 0;
+                document.getElementById('p_warp').value = d.production?.machine?.density?.warp || 0;
+                document.getElementById('p_weft').value = d.production?.machine?.density?.weft || 0;
+                document.getElementById('p_machine_select').value = d.production?.machine?.machine_id || "";
+                document.getElementById('p_capa').value = d.production?.machine?.daily_capacity_kg || 0;
+                document.getElementById('p_greige_cost').value = d.production?.fees?.greige_total_cost_kg?.toFixed(2) || 0;
+                document.getElementById('p_note').value = d.production?.note || '';
+
+                // dyeing info
+                document.getElementById('d_fee_base').value = d.finishing?.fees?.base_dyeing_ntd_kg || 0;
+                document.getElementById('d_fee_special').value = d.finishing?.fees?.special_dyeing_ntd_kg || 0;
+                document.getElementById('d_loss').value = d.finishing?.fees?.loss_percent || 0;
+                document.getElementById('d_process_type').value = d.finishing?.special_process_type || "";
+                document.getElementById('d_fee_process').value = d.finishing?.special_process_fee || 0;
+                document.getElementById('d_fee_extra').value = d.finishing?.chemicals_fee || 0;
+                document.getElementById('d_cost').value = d.finishing?.dyeing_total_cost_kg || 0;
+                document.getElementById('d_note').value = d.finishing?.note || '';
+
+                // 勾選框復原
+                if (d.finishing?.process_flow) {
+                    restoreCheckboxes('dye_process', d.finishing.process_flow.standard);
+                    restoreCheckboxes('special_process', d.finishing.process_flow.special);
+                }
+                updateCheckText('dye_process', 'dye_process_text');
+                updateCheckText('special_process', 'special_process_text');
+                // cost總成本
+                document.getElementById('res_cost_ntd_kg').value = d.commercial.costing.cost_price_ntd_kg.toFixed(2) || 0;
+                document.getElementById('res_cost_ntd_y').value = d.commercial.costing.cost_price_ntd_yard.toFixed(2) || 0;
+                document.getElementById('res_cost_usd_kg').value = d.commercial.costing.cost_price_usd_kg.toFixed(2) || 0;
+                document.getElementById('res_cost_usd_y').value = d.commercial.costing.cost_price_usd_yard.toFixed(2) || 0;
+                // 總報價
+                // 圖片還原 (相容舊版與新版)
+                currentImages = { fabric: [], dev: [] };
+                if (d.images) {
+                    if (Array.isArray(d.images)) {
+                        currentImages.fabric = d.images; // 舊版的統一當作 fabric
+                    } else {
+                        currentImages = d.images;
+                        if (!currentImages.fabric) currentImages.fabric = [];
+                        if (!currentImages.dev) currentImages.dev = [];
+                    }
+                }
+
+                const previewFabric = document.getElementById('image_previews_fabric');
+                previewFabric.innerHTML = '';
+                currentImages.fabric.forEach(img => {
+                    const el = document.createElement('img');
+                    el.src = img;
+                    el.style = "width:100px; height:100px; object-fit:cover; border:1px solid #ddd; border-radius:4px;";
+                    previewFabric.appendChild(el);
+                });
+
+                const previewDev = document.getElementById('image_previews_dev');
+                previewDev.innerHTML = '';
+                currentImages.dev.forEach(img => {
+                    const el = document.createElement('img');
+                    el.src = img;
+                    el.style = "width:100px; height:100px; object-fit:cover; border:1px solid #ddd; border-radius:4px;";
+                    previewDev.appendChild(el);
+                });
+
+                document.getElementById('res_quote_y').value = d.commercial.offering.quoted_price_yard.toFixed(2) || 0;
+                document.getElementById('res_quote_m').value = d.commercial.offering.quoted_price_meter.toFixed(2) || 0;
+                //calc();
+            }, 0);
+
+        }
+        function exportToExcel() {
+            const info = collectFormData();
+            console.log('info', info);
+        }
+        // 輔助：還原勾選狀態
+        function restoreCheckboxes(groupId, values) {
+            if (!values) return;
+            const inputs = document.querySelectorAll(`#${groupId} input`);
+            inputs.forEach(input => {
+                input.checked = values.includes(input.value);
+            });
+        }
+        async function sendDataToSheet() {
+            const url = "https://script.google.com/macros/s/AKfycbwS3wZ5rEZ0GXngtx_RYouenWtjGUJirCtpoDWuEXX66iscxcx_X2-_OwJ0pV2s50VC/exec";
+            const info = collectFormData();
+            const blob = new Blob([JSON.stringify(info)], { type: 'application/json' });
+            try {
+                const response = await fetch(url, {
+                    method: "POST",
+                    mode: "no-cors", // 注意：GAS 跨域通常需設為 no-cors，但這會看不到回傳內容
+                    headers: {
+                        "Content-Type": "application/json",
+                    },
+                    body: blob,
+                });
+
+                alert("資料已成功送出！");
+            } catch (error) {
+                console.error("發送失敗:", error);
+            }
+        }
+        let currentImages = { fabric: [], dev: [] };
+        async function handleImageUpload(input, type) {
+            const files = Array.from(input.files).slice(0, 3);
+            currentImages[type] = [];
+            const preview = document.getElementById(`image_previews_${type}`);
+            preview.innerHTML = '正在壓縮圖片...';
+
+            for (const file of files) {
+                try {
+                    // 極度壓縮：將圖片限制在最大 250px 寬度，品質降至 0.3，以防止 Base64 超出估價單 JSON 50,000 字元極限
+                    const base64 = await compressImage(file, 250, 0.3);
+                    currentImages[type].push(base64);
+                } catch (e) {
+                    console.error("圖片壓縮失敗", e);
+                }
+            }
+
+            preview.innerHTML = '';
+            currentImages[type].forEach(img => {
+                const el = document.createElement('img');
+                el.src = img;
+                el.style = "width:100px; height:100px; object-fit:cover; border:1px solid #ddd; border-radius:4px;";
+                preview.appendChild(el);
+            });
+        }
+
+        function compressImage(file, maxWidth, quality) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.readAsDataURL(file);
+                reader.onload = (event) => {
+                    const img = new Image();
+                    img.src = event.target.result;
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        let width = img.width;
+                        let height = img.height;
+
+                        if (width > height) {
+                            if (width > maxWidth) {
+                                height *= maxWidth / width;
+                                width = maxWidth;
+                            }
+                        } else {
+                            if (height > maxWidth) {
+                                width *= maxWidth / height;
+                                height = maxWidth;
+                            }
+                        }
+                        canvas.width = width;
+                        canvas.height = height;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0, width, height);
+                        resolve(canvas.toDataURL('image/jpeg', quality));
+                    };
+                    img.onerror = reject;
+                };
+                reader.onerror = reject;
+            });
+        }
+
+        function renderImagePreviews() {
+            const preview = document.getElementById('image_previews');
+            preview.innerHTML = '';
+            currentImages.forEach(img => {
+                const el = document.createElement('img');
+                el.src = img;
+                el.style = "width:100px; height:100px; object-fit:cover; border:1px solid #ddd; border-radius:4px;";
+                preview.appendChild(el);
+            });
+        }
+    </script>
+</body>
+
+</html>

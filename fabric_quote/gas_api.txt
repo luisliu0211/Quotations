@@ -1,0 +1,273 @@
+// 保存資料夾 ID
+const FOLDER_ID = "18p5e5sL87-lzeaSggOZKcQTW05VwTsOz"; 
+
+// 定義資料庫檔名映射
+const DB_FILES = {
+  yarn: "_yarn_db.json",
+  client: "_client_db.json",
+  machine: "_machine_db.json"
+};
+
+/**
+ * 取得或建立雲端共通資料庫檔案
+ */
+function getDbFile(dbType) {
+  const folder = DriveApp.getFolderById(FOLDER_ID);
+  const fileName = DB_FILES[dbType];
+  if (!fileName) throw new Error("無效的資料庫類型: " + dbType);
+  
+  const files = folder.getFilesByName(fileName);
+  if (files.hasNext()) {
+    return files.next();
+  } else {
+    // 若不存在則建立一個空的資料庫結構
+    return folder.createFile(fileName, JSON.stringify([]), MimeType.PLAIN_TEXT);
+  }
+}
+
+function doPost(e) {
+  try {
+    if (!e.postData || !e.postData.contents) {
+      throw new Error("收到的資料為空 (No content found)");
+    }
+
+    const contents = JSON.parse(e.postData.contents);
+    const folder = DriveApp.getFolderById(FOLDER_ID);
+    const action = contents.action; 
+
+    // --- 模式：儲存資料庫 (通用於 yarn, client, machine) ---
+    if (action === "save_db") {
+      const dbType = contents.dbType; // 'yarn', 'client', 'machine'
+      const data = contents.data;
+      const dbFile = getDbFile(dbType);
+      dbFile.setContent(JSON.stringify(data, null, 2));
+      return ContentService.createTextOutput(dbType + " DB Saved").setMimeType(ContentService.MimeType.TEXT);
+    }
+
+    // --- 模式：批次複製並更新 ---
+    if (action === "batch_copy_and_update") {
+      const ids = contents.ids;
+      const updateType = contents.updateType; // 'latest' or 'copy_only'
+      const targetClient = contents.targetClient; // 新增：目標客戶
+      const targetGroup = contents.targetGroup;   // 新增：目標組別
+      
+      const dbFile = getDbFile('yarn');
+      const yarnDB = JSON.parse(dbFile.getBlob().getDataAsString());
+      
+      let processedCount = 0;
+      ids.forEach(id => {
+        try {
+          const file = DriveApp.getFileById(id);
+          const data = JSON.parse(file.getBlob().getDataAsString());
+
+          // 重新分配組別與客戶
+          if (targetClient) data.client.name = targetClient;
+          if (targetGroup) data.client.group = targetGroup;
+          
+          data.client.fabric_name = (data.client.fabric_name || "") + " copy";
+          const today = new Date().toISOString().split('T')[0];
+          data.metadata.dates.updated = today;
+
+          // 只有當 updateType 不是 'copy_only' 時才更新紗價
+          if (updateType !== 'copy_only' && data.yarn_analysis && data.yarn_analysis.items) {
+            data.yarn_analysis.items.forEach(item => {
+              const masterData = yarnDB.find(y => y.id === item.master_id);
+              if (masterData) {
+                let targetHistory = null;
+                if (updateType === 'latest') {
+                  targetHistory = [...masterData.price_history].sort((a, b) => new Date(b.date) - new Date(a.date))[0];
+                } else {
+                  const matches = masterData.price_history.filter(h => h.origin === updateType);
+                  if (matches.length > 0) {
+                    targetHistory = matches.sort((a, b) => new Date(b.date) - new Date(a.date))[0];
+                  }
+                }
+                if (targetHistory) {
+                  item.quote_snapshot = {
+                    history_id: targetHistory.history_id,
+                    origin: targetHistory.origin,
+                    supplier: targetHistory.supplier,
+                    original_price: targetHistory.price,
+                    price: targetHistory.price,
+                    currency: targetHistory.currency,
+                    date: targetHistory.date,
+                    note: targetHistory.note || ""
+                  };
+                  item.price_per_kg = targetHistory.price;
+                  item.cost_contribution_kg = targetHistory.price * (item.ratio_percent / 100);
+                  item.note = `[批次更新: ${updateType}] ` + (item.note || "");
+                }
+              }
+            });
+          }
+
+          const newFileName = "copy_" + (data.client.fabric_code || "NEW") + "_" + file.getName();
+          folder.createFile(newFileName, JSON.stringify(data, null, 2), MimeType.PLAIN_TEXT);
+          processedCount++;
+        } catch (fileErr) {
+          console.error("批次處理失敗: " + id, fileErr);
+        }
+      });
+
+      return ContentService.createTextOutput(JSON.stringify({
+        status: "Success",
+        message: "已成功複製 " + processedCount + " 筆報價單",
+        count: processedCount
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // --- 模式：單一更新/新建報價 ---
+    const fileId = contents.fileId;
+    const fileName = contents.fileName || ("未命名_" + new Date().getTime() + ".json");
+    const dataToSave = {...contents};
+    delete dataToSave.action;
+    delete dataToSave.fileId;
+    delete dataToSave.fileName;
+    
+    const jsonString = JSON.stringify(dataToSave, null, 2);
+    const summaryString = JSON.stringify(dataToSave); // 壓縮過的版本用於快取
+    
+    if (action === "update" && fileId) {
+      const existingFile = DriveApp.getFileById(fileId);
+      existingFile.setContent(jsonString);
+      if (summaryString.length < 5000) existingFile.setDescription(summaryString);
+      if (contents.fileName) existingFile.setName(contents.fileName);
+      return ContentService.createTextOutput("Update Success").setMimeType(ContentService.MimeType.TEXT);
+    } else if (action === "batch_export_to_sheet") {
+      const ids = contents.ids;
+      const targetSheetId = contents.sheetId; // 可選
+      
+      let spreadsheet;
+      if (targetSheetId) {
+        try {
+          spreadsheet = SpreadsheetApp.openById(targetSheetId);
+        } catch (e) {
+          throw new Error("無法開啟指定試算表，請確認 ID 正確且有編輯權限 (" + e.message + ")");
+        }
+      } else {
+        spreadsheet = SpreadsheetApp.create("批次匯出報價單_" + new Date().toISOString().split('T')[0]);
+      }
+      const sheet = spreadsheet.getSheets()[0];
+
+      if (sheet.getLastRow() === 0) {
+        const headers = ["單號", "日期", "組別", "客戶", "布號", "品名", "幅寬", "克重", "碼重", "成分", "紗本", "織工", "染工", "一般加工", "特殊加工", "損耗%", "總成本", "利潤%", "報價", "備註"];
+        sheet.appendRow(headers);
+        sheet.getRange(1, 1, 1, headers.length).setFontWeight("bold").setBackground("#f0f0f0");
+      }
+
+      let count = 0;
+      ids.forEach(id => {
+        try {
+          const file = DriveApp.getFileById(id);
+          const d = JSON.parse(file.getBlob().getDataAsString());
+          let yarnCost = 0;
+          if (d.yarn_analysis && d.yarn_analysis.items) {
+             yarnCost = d.yarn_analysis.items.reduce((sum, y) => sum + (y.cost_contribution_kg || 0), 0);
+          }
+          sheet.appendRow([
+            id, d.metadata?.dates?.updated || "",
+            d.client?.group || "", d.client?.name || "", 
+            d.client?.fabric_code || "", d.client?.fabric_name || "",
+            d.specifications?.actual?.width_inch || "",
+            d.specifications?.actual?.gsm || "",
+            d.specifications?.actual?.yard_weight_g || "",
+            d.specifications?.actual?.composition_text || "",
+            yarnCost,
+            d.production?.fees?.knitting_ntd_kg || "",
+            d.finishing?.fees?.base_dyeing_ntd_kg || "",
+            (d.finishing?.process_flow?.standard || []).join('+'),
+            (d.finishing?.process_flow?.special || []).join('+'),
+            d.finishing?.fees?.loss_percent || "",
+            d.commercial?.costing?.cost_price_ntd_kg || "",
+            d.commercial?.parameters?.profit_margin_percent || "",
+            d.commercial?.offering?.quoted_price_yard || "",
+            d.commercial?.parameters?.remarks || ""
+          ]);
+          count++;
+        } catch (e) {
+          console.error("Export fail: " + id, e);
+        }
+      });
+      return ContentService.createTextOutput(JSON.stringify({
+         status: "Success",
+         message: "成功匯出 " + count + " 筆至試算表！\n網址: " + spreadsheet.getUrl(),
+         url: spreadsheet.getUrl()
+      })).setMimeType(ContentService.MimeType.JSON);
+    } else {
+      const newFile = folder.createFile(fileName, jsonString, MimeType.PLAIN_TEXT);
+      if (summaryString.length < 5000) newFile.setDescription(summaryString);
+      return ContentService.createTextOutput("Create Success").setMimeType(ContentService.MimeType.TEXT);
+    }
+  } catch (err) {
+    return ContentService.createTextOutput("Error: " + err.toString()).setMimeType(ContentService.MimeType.TEXT);
+  }
+}
+
+function doGet(e) {
+  const fileId = e.parameter.id;
+  const action = e.parameter.action;
+  const dbType = e.parameter.dbType;
+
+  // --- 模式：取得資料庫 (yarn, client, machine) ---
+  if (action === "get_db") {
+    const dbFile = getDbFile(dbType);
+    return ContentService.createTextOutput(dbFile.getBlob().getDataAsString())
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+  
+  // --- 模式：取得單一報價檔案 ---
+  if (fileId) {
+    try {
+      const file = DriveApp.getFileById(fileId);
+      const content = file.getBlob().getDataAsString();
+      return ContentService.createTextOutput(JSON.stringify({ id: file.getId(), data: JSON.parse(content) }))
+        .setMimeType(ContentService.MimeType.JSON);
+    } catch (err) {
+      return ContentService.createTextOutput(JSON.stringify({error: "找不到檔案"})).setMimeType(ContentService.MimeType.JSON);
+    }
+  }
+
+  // --- 模式：取得報價清單 (優化：使用 Description 快取) ---
+  const folder = DriveApp.getFolderById(FOLDER_ID);
+  const allFiles = folder.getFiles();
+  const allData = [];
+  const dbFileNames = Object.values(DB_FILES);
+
+  while (allFiles.hasNext()) {
+    const f = allFiles.next();
+    const name = f.getName();
+    // 排除所有資料庫檔案
+    if (name.endsWith(".json") && !dbFileNames.includes(name)) {
+      try {
+        let jsonContent = null;
+        const desc = f.getDescription();
+        
+        // 優先從描述(Description)讀取 JSON 字串
+        if (desc && desc.startsWith("{")) {
+          try { jsonContent = JSON.parse(desc); } catch(e) {}
+        }
+        
+        // 如果描述為空，才開檔讀取並補回描述 (延遲更新快取)
+        if (!jsonContent) {
+          jsonContent = JSON.parse(f.getBlob().getDataAsString());
+          const limitStr = JSON.stringify(jsonContent);
+          if (limitStr.length < 5000) {
+             f.setDescription(limitStr);
+          }
+        }
+
+        allData.push({
+          id: f.getId(),
+          fileName: name,
+          lastUpdated: f.getLastUpdated(),
+          data: jsonContent
+        });
+      } catch (err) {
+        console.error("解析失敗: " + name, err);
+      }
+    }
+  }
+
+  return ContentService.createTextOutput(JSON.stringify(allData))
+    .setMimeType(ContentService.MimeType.JSON);
+}

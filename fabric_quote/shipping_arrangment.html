@@ -1,0 +1,1212 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Textile Batch Manager v16.3 - Final Revision</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;900&display=swap');
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #fcfcfd;
+            scroll-behavior: smooth;
+        }
+
+        .week-section {
+            display: grid;
+            grid-template-columns: 1fr 260px;
+            gap: 20px;
+            margin-bottom: 40px;
+        }
+
+        .days-grid {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: 1px;
+            background-color: #e2e8f0;
+            border: 1px solid #e2e8f0;
+            border-radius: 12px;
+            overflow: hidden;
+        }
+
+        .day-column {
+            background-color: #ffffff;
+            display: flex;
+            flex-direction: column;
+            min-height: 650px;
+        }
+
+        .drop-target {
+            flex-grow: 1;
+            padding: 8px;
+            transition: 0.2s;
+        }
+
+        .drop-over {
+            background-color: #f0f7ff !important;
+            box-shadow: inset 0 0 0 2px #6366f1;
+        }
+
+        .batch-card {
+            border: 1px solid #e2e8f0;
+            border-radius: 12px;
+            background: #fff;
+            margin-bottom: 10px;
+            overflow: hidden;
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+        }
+
+        .batch-card:hover {
+            border-color: #6366f1;
+            transform: translateY(-1px);
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+        }
+
+        .batch-header {
+            cursor: pointer;
+            padding: 12px;
+            background-color: #ffffff;
+            border-bottom: 1px solid #f1f5f9;
+        }
+
+        .batch-completed {
+            border-color: #10b981 !important;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .batch-completed .batch-header {
+            background-color: #ecfdf5;
+            opacity: 0.7;
+        }
+
+        .batch-completed::after {
+            content: '已出貨';
+            position: absolute;
+            top: 10px;
+            right: -25px;
+            background: #10b981;
+            color: white;
+            font-size: 8px;
+            font-weight: bold;
+            padding: 2px 30px;
+            transform: rotate(45deg);
+            pointer-events: none;
+        }
+
+        .batch-locked {
+            border: 2px solid #475569 !important;
+        }
+
+        .pi-item {
+            border-top: 1px solid #f1f5f9;
+            padding: 6px 10px;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+
+        .pi-item:hover {
+            background-color: #f9fafb;
+        }
+
+        .sticky-sum {
+            position: sticky;
+            top: 20px;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+
+        .summary-team-card {
+            border: 1px solid #f1f5f9;
+            border-radius: 10px;
+            margin-bottom: 8px;
+            background: #fff;
+            overflow: hidden;
+        }
+
+        .summary-team-header {
+            cursor: pointer;
+            padding: 12px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: scale(0.95);
+            }
+
+            to {
+                opacity: 1;
+                transform: scale(1);
+            }
+        }
+    </style>
+</head>
+
+<body class="p-4 lg:p-8 text-slate-700">
+
+    <div class="max-w-[1850px] mx-auto relative px-4">
+        <header
+            class="sticky top-0 z-40 bg-white/95 backdrop-blur-sm p-4 lg:p-6 mb-8 rounded-b-2xl border-x border-b border-slate-200 flex flex-col gap-4 shadow-md transition-all">
+            <div class="flex flex-col md:flex-row justify-between items-center gap-6">
+                <div class="flex items-center gap-4">
+                    <div class="bg-indigo-600 p-2.5 rounded-xl text-white font-bold text-xl italic drop-shadow-md">S
+                    </div>
+                    <div>
+                        <h1 class="text-xl font-black text-slate-800 tracking-tight">出貨可視化排程系統 v1.0</h1>
+                        <p class="text-[9px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">Shipping Manager
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-3 pt-4 border-t border-slate-100 w-full">
+                <div class="relative flex-grow min-w-[200px]">
+                    <input type="text" id="search-input" onkeypress="if(event.key === 'Enter') locateOrder()"
+                        placeholder="PI/PO 定位..."
+                        class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2 text-xs outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+                <select id="filter-team" onchange="renderOrders()"
+                    class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none">
+                    <option value="all">所有組別</option>
+                    <option value="c1">C1 組</option>
+                    <option value="c2">C2 組</option>
+                    <option value="T">T 組</option>
+                </select>
+                <select id="filter-factory" onchange="renderOrders()"
+                    class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none">
+                    <option value="all">所有出貨地</option>
+                    <option value="越南-A廠">越南-A廠</option>
+                    <option value="柬埔寨-B廠">柬埔寨-B廠</option>
+                    <option value="印尼-C廠">印尼-C廠</option>
+                </select>
+                <select id="filter-mode" onchange="renderOrders()"
+                    class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none">
+                    <option value="all">所有方式</option>
+                    <option value="sea">海運</option>
+                    <option value="air">空運</option>
+                    <option value="truck">陸運</option>
+                </select>
+                <div class="flex items-center gap-3">
+                    <input type="file" id="file-input" class="hidden" accept=".csv,.xlsx,.xls"
+                        onchange="handleFiles(this.files)">
+                    <button id="import-btn" onclick="document.getElementById('file-input').click()"
+                        class="bg-amber-600 text-white px-4 py-2.5 rounded-xl text-[10px] font-bold hover:bg-amber-700 transition">📥
+                        匯入資料</button>
+                    <button onclick="openBalanceModal()"
+                        class="bg-teal-600 text-white px-4 py-2.5 rounded-xl text-[10px] font-bold hover:bg-teal-700 transition">➕
+                        新增尾數</button>
+
+                    <div id="trash-bin"
+                        ondragover="event.preventDefault(); this.classList.add('bg-rose-600', 'text-white', 'border-rose-600')"
+                        ondragleave="this.classList.remove('bg-rose-600', 'text-white', 'border-rose-600')"
+                        ondrop="handleTrash(event)"
+                        class="flex-grow flex items-center justify-center gap-2 px-6 py-2.5 bg-rose-50 border-2 border-dashed border-rose-200 rounded-xl text-rose-400 text-[10px] font-black transition-all">
+                        🗑️ 拖曳至此刪除 (PI 或 批次)
+                    </div>
+
+                    <button onclick="exportFilteredOnly()"
+                        class="bg-indigo-600 text-white px-4 py-2.5 rounded-xl text-[10px] font-bold hover:bg-indigo-700 transition">📥
+                        匯出篩選單</button>
+                    <button onclick="exportAll()"
+                        class="bg-slate-800 text-white px-4 py-2.5 rounded-xl text-[10px] font-bold hover:bg-black transition">💾
+                        備份資料庫</button>
+                </div>
+            </div>
+        </header>
+
+        <div id="main-scheduler"></div>
+    </div>
+
+    <!-- 1. Complete Shipment Modal (RESTORED SPLIT INPUTS) -->
+    <div id="complete-modal" class="fixed inset-0 bg-slate-900/60 hidden items-center justify-center z-[100]">
+        <div class="bg-white rounded-2xl w-full max-w-xl p-6 shadow-2xl relative animate-[fadeIn_0.2s_ease-out]">
+            <h3 class="text-xl font-bold text-slate-800 mb-2">✅ 輸入實際出貨量 (明細拆分)</h3>
+            <p id="complete-modal-desc" class="text-xs text-slate-500 mb-6 pb-4 border-b">批次詳細資料...</p>
+            <div class="grid grid-cols-2 gap-4 mb-6">
+                <div class="bg-indigo-50 border border-indigo-100 p-2 rounded-xl text-center">
+                    <div class="text-[9px] font-bold text-indigo-400 uppercase">合計實際重量 (KG)</div>
+                    <input type="number" id="actual-kg-input" readonly
+                        class="text-lg font-black text-indigo-600 bg-transparent border-none w-full text-center outline-none">
+                </div>
+                <div class="bg-indigo-50 border border-indigo-100 p-2 rounded-xl text-center">
+                    <div class="text-[9px] font-bold text-indigo-400 uppercase">合計實際碼數 (Y)</div>
+                    <input type="number" id="actual-yds-input" readonly
+                        class="text-lg font-black text-indigo-600 bg-transparent border-none w-full text-center outline-none">
+                </div>
+            </div>
+            <div id="complete-pi-list"
+                class="max-h-[350px] overflow-y-auto border border-slate-100 rounded-xl p-3 bg-slate-50/50 flex flex-col gap-3">
+                <!-- PI split inputs go here -->
+            </div>
+            <div class="pt-4 border-t border-slate-100 mt-4">
+                <label class="block text-[10px] font-bold text-slate-400 uppercase mb-1 font-black">出貨單號 / 提單號碼</label>
+                <input type="text" id="actual-invoice-input" placeholder="例如: INV-2026-001"
+                    class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 outline-none font-bold">
+            </div>
+            <div class="mt-8 flex flex-col gap-2">
+                <button onclick="submitCompleteBatch()"
+                    class="w-full py-2.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-sm">確認儲存並完成</button>
+                <div class="flex gap-2">
+                    <button id="btn-cancel-complete" onclick="cancelCompleteBatch()"
+                        class="flex-grow py-2 text-xs font-bold text-red-600 border border-red-200 hover:bg-red-50 rounded-lg">取消完成</button>
+                    <button onclick="closeCompleteModal()"
+                        class="flex-grow py-2 text-xs font-bold text-slate-500 hover:bg-slate-50 border border-slate-200 rounded-lg">返回</button>
+                </div>
+            </div>
+            <input type="hidden" id="complete-batch-key">
+        </div>
+    </div>
+
+    <!-- 2. Balance Modal (RESTORED FULL FIELDS) -->
+    <div id="balance-modal" class="fixed inset-0 bg-slate-900/50 hidden items-center justify-center z-50">
+        <div class="bg-white rounded-2xl w-full max-w-md p-6 shadow-xl relative animate-[fadeIn_0.2s_ease-out]">
+            <h3 class="text-xl font-bold text-slate-800 mb-2">➕ 新增尾數 (Balance)</h3>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-[10px] font-bold text-slate-400 uppercase mb-1 font-black">PI
+                        Number</label>
+                    <div class="flex gap-2">
+                        <input type="text" id="balance-pi-input"
+                            class="flex-grow border rounded-lg px-3 py-2 text-sm focus:ring-2 outline-none font-bold">
+                        <button onclick="lookupPIForBalance()"
+                            class="bg-slate-100 px-3 rounded-lg text-xs font-bold hover:bg-slate-200">帶入</button>
+                    </div>
+                    <div id="balance-pi-info" class="text-[10px] text-teal-600 mt-1 h-3"></div>
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div><label class="block text-[10px] font-bold text-slate-400 uppercase mb-1 font-black">Balance
+                            KG</label><input type="number" id="balance-kg-input"
+                            class="w-full border rounded-lg px-3 py-2 text-sm"></div>
+                    <div><label class="block text-[10px] font-bold text-slate-400 uppercase mb-1 font-black">Balance
+                            YDS</label><input type="number" id="balance-yds-input"
+                            class="w-full border rounded-lg px-3 py-2 text-sm"></div>
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div><label
+                            class="block text-[10px] font-bold text-slate-400 uppercase mb-1 font-black">原本出貨日</label><input
+                            type="text" id="balance-ref-date" readonly
+                            class="w-full bg-slate-50 border border-slate-100 rounded-lg px-3 py-2 text-xs text-slate-500 font-bold">
+                    </div>
+                    <div><label
+                            class="block text-[10px] font-bold text-slate-400 uppercase mb-1 font-black">新的預計出貨日</label><input
+                            type="date" id="balance-date-input" class="w-full border rounded-lg px-3 py-2 text-xs">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div><label class="block text-[10px] font-bold text-slate-400 uppercase mb-1 font-black">PO
+                            (選填)</label><input type="text" id="balance-po-input"
+                            class="w-full border rounded-lg px-3 py-2 text-xs font-bold"></div>
+                    <div><label
+                            class="block text-[10px] font-bold text-slate-400 uppercase mb-1 font-black">原本交期</label><input
+                            type="date" id="balance-original-deadline-input"
+                            class="w-full border rounded-lg px-3 py-2 text-xs"></div>
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div><label
+                            class="block text-[10px] font-bold text-slate-400 uppercase mb-1 font-black">出貨地</label><select
+                            id="balance-factory-input" class="w-full border rounded-lg px-3 py-2 text-xs font-bold">
+                            <option>越南-A廠</option>
+                            <option>柬埔寨-B廠</option>
+                            <option>印尼-C廠</option>
+                        </select></div>
+                    <div><label
+                            class="block text-[10px] font-bold text-slate-400 uppercase mb-1 font-black">組別</label><select
+                            id="balance-team-input" class="w-full border rounded-lg px-3 py-2 text-xs font-bold">
+                            <option value="c1">C1 組</option>
+                            <option value="c2">C2 組</option>
+                            <option value="T">T 組</option>
+                        </select></div>
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div><label
+                            class="block text-[10px] font-bold text-slate-400 uppercase mb-1 font-black">運輸方式</label><select
+                            id="balance-ship-input" class="w-full border rounded-lg px-3 py-2 text-xs font-bold">
+                            <option value="sea">海運</option>
+                            <option value="air">空運</option>
+                            <option value="truck">陸運</option>
+                        </select></div>
+                    <div><label
+                            class="block text-[10px] font-bold text-slate-400 uppercase mb-1 font-black">備註</label><input
+                            type="text" id="balance-note-input" class="w-full border rounded-lg px-3 py-2 text-xs">
+                    </div>
+                </div>
+            </div>
+            <div class="mt-8 flex justify-end gap-3">
+                <button onclick="closeBalanceModal()"
+                    class="px-4 py-2 text-xs font-bold text-slate-500 hover:bg-slate-50">取消</button>
+                <button onclick="submitBalance()" id="btn-submit-balance"
+                    class="px-5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-sm">新增排程</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let originalOrders = [];
+        let batchStates = {};
+        let batchCompleted = {};
+        let batchLocked = {};
+        let summaryStates = {};
+
+        const shipIcons = { sea: '🚢', air: '✈️', truck: '🚚' };
+        const dayNames = {
+            '每日': '每日', '週二': '週二', '週五': '週五',
+            '提前一週': '提前一週', '提前兩週': '提前兩週',
+            '提前一週週二': '提前一週週二', '提前一週週五': '提前一週週五',
+            '提前兩週週二': '提前兩週週二', '提前兩週週五': '提前兩週週五'
+        };
+
+        function generateData() {
+            const factories = ['越南-A廠', '柬埔寨-B廠', '印尼-C廠'];
+            const brands = ['TNF', 'Columbia', 'Adidas', 'Nike', 'Gap'];
+            const teams = ['c1', 'c2', 'T'];
+            for (let i = 1; i <= 60; i++) {
+                let d = new Date("2026-03-02");
+                d.setDate(d.getDate() + Math.random() * 45);
+                let rawDate = d.toISOString().split('T')[0];
+                let order = {
+                    id: 'O' + Date.now() + i,
+                    team: teams[Math.floor(Math.random() * teams.length)],
+                    pi: 'PI-' + (2600 + i),
+                    po: brands[Math.floor(Math.random() * brands.length)] + '-' + (1000 + i),
+                    kg: Math.floor(500 + Math.random() * 4000), yard: Math.floor(1000 + Math.random() * 8000),
+                    factory: factories[Math.floor(Math.random() * factories.length)],
+                    original_deadline: rawDate, date: rawDate,
+                    shipment_type: ['sea', 'air', 'truck'][Math.floor(Math.random() * 3)],
+                    arrangement: ['onFriday', 'onTuesday', 'everyday'][Math.floor(Math.random() * 3)],
+                    isExpanded: false
+                };
+                order.date = getArrangedDate(order.date, order.arrangement);
+                originalOrders.push(order);
+            }
+        }
+
+        function getArrangedDate(dateStr, arr) {
+            let d = new Date(dateStr);
+            if (!arr || arr === '每日') return dateStr;
+
+            // 處理緩衝 (Buffer)
+            if (arr.includes('一週')) d.setDate(d.getDate() - 7);
+            if (arr.includes('兩週')) d.setDate(d.getDate() - 14);
+
+            // 處理固定出貨日 (週一 ~ 週日)
+            const dayKeys = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
+            const targetIdx = dayKeys.findIndex(k => arr.includes(k));
+
+            if (targetIdx !== -1) {
+                let currentDay = d.getDay(); // 0(Sun) - 6(Sat)
+                let diff = currentDay - targetIdx;
+                if (diff < 0) diff += 7;
+                d.setDate(d.getDate() - diff);
+            }
+            return d.toISOString().split('T')[0];
+        }
+
+        function isRuleConflict(targetDate, rule) {
+            if (!rule || rule === '每日') return false;
+            const dayKeys = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
+            const targetIdx = dayKeys.findIndex(k => rule.includes(k));
+            if (targetIdx === -1) return false;
+
+            // 安全解析 YYYY-MM-DD 避免時區誤差
+            const [y, m, d] = targetDate.split('-').map(Number);
+            const targetD = new Date(y, m - 1, d);
+            return targetD.getDay() !== targetIdx;
+        }
+
+        function renderOrders() {
+            document.querySelectorAll('.drop-target').forEach(el => el.innerHTML = '');
+            const teamF = document.getElementById('filter-team').value;
+            const factoryF = document.getElementById('filter-factory').value;
+            const modeF = document.getElementById('filter-mode').value;
+
+            const filteredOrders = originalOrders.filter(o =>
+                (teamF === 'all' || o.team === teamF) &&
+                (factoryF === 'all' || o.factory === factoryF) &&
+                (modeF === 'all' || o.shipment_type === modeF)
+            );
+
+            const groups = {};
+            filteredOrders.forEach(o => {
+                if (!o.batchKey) o.batchKey = `${o.date}_${o.factory}_${o.shipment_type}_${o.team}`;
+                if (!groups[o.batchKey]) groups[o.batchKey] = [];
+                groups[o.batchKey].push(o);
+            });
+
+            for (const key in groups) {
+                const [date, factory, shipType, team] = key.split('_');
+                const box = document.querySelector(`[data-date="${date}"]`);
+                if (!box) continue;
+                const batchPIs = groups[key];
+                const totalKg = batchPIs.reduce((sum, o) => sum + (o.actual_kg || o.kg), 0);
+                const totalY = batchPIs.reduce((sum, o) => sum + (o.actual_yds || o.yard), 0);
+                const isBatchExpanded = batchStates[key] || false;
+                const isDone = batchCompleted[key] || false;
+                const isLocked = batchLocked[key] || false;
+                const lockedClass = isLocked ? 'batch-locked' : '';
+                const canDrag = !isDone && !isLocked;
+
+                box.innerHTML += `
+                    <div class="batch-card ${isDone ? 'batch-completed' : ''} ${lockedClass}" draggable="${canDrag}" ondragstart="startDrag(event, 'batch', '${key}')">
+                        <div class="batch-header" onclick="toggleBatch('${key}')">
+                            <div class="flex items-center justify-between gap-1 mb-2">
+                                <div class="flex items-center gap-1.5 overflow-hidden">
+                                    <span class="px-1.5 py-0.5 bg-indigo-100 text-indigo-700 text-[9px] font-black rounded uppercase flex-shrink-0">${team.toUpperCase()}</span>
+                                    <span class="text-[10px] font-bold text-slate-600 truncate">${factory}</span>
+                                </div>
+                                <span class="text-[9px] font-black ${shipType === 'air' ? 'text-amber-500' : 'text-blue-500'} uppercase tracking-widest">${shipType.toUpperCase()}</span>
+                            </div>
+                            <div class="flex justify-between items-baseline border-t border-slate-100/60 pt-2">
+                                <div class="text-[14px] font-black text-slate-800 tracking-tight leading-none">
+                                    ${totalKg.toLocaleString()}<small class="ml-1 text-slate-400 font-bold uppercase">kg</small>
+                                </div>
+                                <div class="text-[14px] font-black text-slate-800 tracking-tight leading-none text-right">
+                                    ${totalY.toLocaleString()}<small class="ml-1 text-slate-400 font-bold uppercase">y</small>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="${isBatchExpanded ? 'block' : 'hidden'} bg-white">
+                            <div class="pi-list">
+                                ${batchPIs.map(o => `
+                                    <div id="PI_ITEM_${o.id}" class="pi-item" draggable="${canDrag}" ondragstart="event.stopPropagation(); startDrag(event, 'pi', '${o.id}')" onclick="event.stopPropagation(); togglePI('${o.id}')">
+                                        <div class="flex justify-between items-center text-[10px] font-bold text-slate-600">
+                                            <span>${o.pi}</span>
+                                            <span class="text-[8px] px-1 bg-slate-100 rounded text-slate-400 font-bold uppercase">${o.team}</span>
+                                        </div>
+                                        <div class="${o.isExpanded ? 'block' : 'hidden'} mt-2 pt-2 border-t border-dashed border-slate-100 pb-1 text-[9px]">
+                                            <div class="text-indigo-600 font-bold mb-1 italic">KG: ${o.kg.toLocaleString()} / Y: ${o.yard.toLocaleString()}</div>
+                                            <div class="text-slate-500 italic">PO: ${o.po}</div>
+                                            <div class="text-slate-700 font-bold mt-1">交期: ${o.original_deadline}</div>
+                                            ${o.note ? `<div class="text-rose-600 font-black mt-1 bg-rose-50 px-1 rounded">備註: ${o.note}</div>` : ''}
+                                            <div class="text-amber-600 font-bold mb-1">規則: ${o.arrangement || '每日'}</div>
+                                            <div class="flex items-center gap-2 mt-2 pt-1 border-t border-slate-50">
+                                                <span class="text-slate-400 font-bold font-black text-[8px]">方式:</span>
+                                                <select ${isLocked || isDone ? 'disabled' : ''} onclick="event.stopPropagation();" onchange="event.stopPropagation(); updatePIShipmentType('${o.id}', this.value)" class="bg-slate-50 border border-slate-200 rounded px-1 py-0.5 outline-none font-bold text-slate-600 disabled:opacity-50 disabled:bg-slate-100">
+                                                    <option value="sea" ${o.shipment_type === 'sea' ? 'selected' : ''}>海運</option>
+                                                    <option value="air" ${o.shipment_type === 'air' ? 'selected' : ''}>空運</option>
+                                                    <option value="truck" ${o.shipment_type === 'truck' ? 'selected' : ''}>陸運</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                    </div>
+                                `).join('')}
+                            </div>
+                            <div class="p-2 border-t bg-slate-50 flex flex-col gap-2">
+                                ${isDone ? `
+                                    <button onclick="event.stopPropagation(); openCompleteModal('${key}')" class="w-full text-[11px] font-bold text-indigo-600 border border-indigo-200 py-2 rounded-lg hover:bg-indigo-50 transition">修改出貨資料</button>
+                                ` : `
+                                    <button onclick="event.stopPropagation(); openCompleteModal('${key}')" class="w-full text-[11px] font-bold text-emerald-700 border-2 border-emerald-500 py-2 rounded-lg hover:bg-emerald-500 hover:text-white transition shadow-sm">完成出貨</button>
+                                    <div class="grid grid-cols-2 gap-2">
+                                        <button onclick="event.stopPropagation(); sendBatchEmail('${key}', 'customer')" class="text-[10px] font-bold text-blue-600 border border-blue-100 py-1.5 rounded-lg hover:bg-blue-50">客戶通知</button>
+                                        <button onclick="event.stopPropagation(); sendBatchEmail('${key}', 'forwarder')" class="text-[10px] font-bold text-amber-600 border border-amber-100 py-1.5 rounded-lg hover:bg-amber-50">貨代訂艙</button>
+                                    </div>
+                                    <div class="grid grid-cols-2 gap-2 items-center">
+                                        <div class="flex items-center gap-1 border border-slate-200 px-2 rounded-lg bg-white h-8 text-[10px] ${isLocked || isDone ? 'opacity-50 bg-slate-50' : ''}">
+                                            <span class="text-slate-400 font-black">方式:</span>
+                                            <select ${isLocked || isDone ? 'disabled' : ''} onclick="event.stopPropagation();" onchange="event.stopPropagation(); updateBatchShipmentType('${key}', this.value)" class="font-bold text-slate-600 outline-none bg-transparent flex-grow disabled:cursor-not-allowed">
+                                                <option value="sea" ${shipType === 'sea' ? 'selected' : ''}>海運</option>
+                                                <option value="air" ${shipType === 'air' ? 'selected' : ''}>空運</option>
+                                                <option value="truck" ${shipType === 'truck' ? 'selected' : ''}>陸運</option>
+                                            </select>
+                                        </div>
+                                        <button onclick="event.stopPropagation(); toggleLockBatch('${key}')" class="text-[10px] font-bold ${isLocked ? 'text-red-500 border-red-500' : 'text-slate-500 border-slate-300'} border h-8 rounded-lg transition">${isLocked ? '解鎖' : '鎖定'}</button>
+                                    </div>
+                                `}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+            updateStats(filteredOrders);
+        }
+
+        function handleDrop(ev) {
+            ev.preventDefault();
+            const target = ev.target.closest('.drop-target');
+            if (!target) return;
+            target.classList.remove('drop-over');
+            const newDate = target.dataset.date, type = ev.dataTransfer.getData("type"), val = ev.dataTransfer.getData("val");
+
+            if (type === "pi") {
+                const o = originalOrders.find(x => x.id === val);
+                const sourceDate = o.date, sourceKey = o.batchKey;
+                if (batchLocked[sourceKey] || batchCompleted[sourceKey]) return;
+
+                if (isRuleConflict(newDate, o.arrangement)) {
+                    if (!confirm(`⚠️ 規則衝突：確定要移動這張 PI 嗎？`)) return;
+                }
+
+                const meta = `${newDate}_${o.factory}_${o.shipment_type}_${o.team}`;
+                const batchMemberCount = originalOrders.filter(x => x.batchKey === sourceKey).length;
+                const otherUnlocked = originalOrders.find(x => {
+                    const [d, f, s, t] = x.batchKey.split('_');
+                    return `${d}_${f}_${s}_${t}` === meta && x.batchKey !== sourceKey && !batchLocked[x.batchKey] && !batchCompleted[x.batchKey];
+                });
+
+                o.date = newDate;
+                if (otherUnlocked) o.batchKey = otherUnlocked.batchKey;
+                else if (newDate === sourceDate && batchMemberCount > 1) o.batchKey = meta + "_" + Date.now();
+                else if (newDate !== sourceDate) {
+                    const targetIsLocked = batchLocked[meta] || batchCompleted[meta];
+                    o.batchKey = (targetIsLocked || originalOrders.some(x => x.date === newDate && x.factory === o.factory && x.shipment_type === o.shipment_type && x.team === o.team && x.batchKey !== sourceKey)) ? meta + "_" + Date.now() : meta;
+                }
+            } else if (type === "batch") {
+                const oldKey = val; if (batchLocked[oldKey] || batchCompleted[oldKey]) return;
+                const batchPIs = originalOrders.filter(o => o.batchKey === oldKey);
+                if (batchPIs.some(o => isRuleConflict(newDate, o.arrangement))) {
+                    if (!confirm(`⚠️ 批次內有規則衝突，確定移動？`)) return;
+                }
+                const [oldDate, f, s, t] = oldKey.split('_'), meta = `${newDate}_${f}_${s}_${t}`;
+                const existingUnlocked = originalOrders.find(x => {
+                    const [d, df, ds, dt] = x.batchKey.split('_');
+                    return `${d}_${df}_${ds}_${dt}` === meta && x.batchKey !== oldKey && !batchLocked[x.batchKey] && !batchCompleted[x.batchKey];
+                });
+                const newKey = existingUnlocked ? existingUnlocked.batchKey : ((batchLocked[meta] || batchCompleted[meta] || originalOrders.some(x => x.date === newDate && x.factory === f && x.shipment_type === s && x.team === t && x.batchKey !== oldKey)) ? meta + "_" + Date.now() : meta);
+                batchPIs.forEach(o => { o.date = newDate; o.batchKey = newKey; });
+            }
+            renderOrders();
+        }
+
+        function openCompleteModal(key) {
+            const batchPIs = originalOrders.filter(o => o.batchKey === key);
+            const totalKg = batchPIs.reduce((s, o) => s + (o.actual_kg || o.kg), 0);
+            const totalY = batchPIs.reduce((s, o) => s + (o.actual_yds || o.yard), 0);
+
+            document.getElementById('complete-batch-key').value = key;
+            document.getElementById('actual-kg-input').value = totalKg;
+            document.getElementById('actual-yds-input').value = totalY;
+            document.getElementById('actual-invoice-input').value = batchPIs[0].invoice || "";
+
+            const listDiv = document.getElementById('complete-pi-list');
+            listDiv.innerHTML = batchPIs.map(o => `
+                <div class="complete-pi-row bg-white p-3 rounded-lg border border-slate-200 shadow-sm" data-id="${o.id}">
+                    <div class="flex justify-between items-center mb-1 text-xs font-bold text-slate-700">
+                        <span>${o.pi}</span>
+                        <span class="text-[9px] text-slate-400">預計: ${o.kg}kg / ${o.yard}y</span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div class="relative"><span class="absolute left-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-300 font-bold">KG</span><input type="number" class="pi-actual-kg w-full pl-8 pr-2 py-1.5 border rounded-md text-xs font-black text-indigo-600" value="${o.actual_kg || o.kg}" oninput="syncBatchTotals()"></div>
+                        <div class="relative"><span class="absolute left-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-300 font-bold">Y</span><input type="number" class="pi-actual-yds w-full pl-6 pr-2 py-1.5 border rounded-md text-xs font-black text-indigo-600" value="${o.actual_yds || o.yard}" oninput="syncBatchTotals()"></div>
+                    </div>
+                </div>
+            `).join('');
+            document.getElementById('complete-modal').classList.remove('hidden');
+            document.getElementById('complete-modal').classList.add('flex');
+        }
+
+        function submitCompleteBatch() {
+            const key = document.getElementById('complete-batch-key').value;
+            const inv = document.getElementById('actual-invoice-input').value.trim();
+            if (!inv) return alert("請輸入單號");
+            document.querySelectorAll('.complete-pi-row').forEach(row => {
+                const o = originalOrders.find(x => x.id === row.dataset.id);
+                o.actual_kg = Number(row.querySelector('.pi-actual-kg').value);
+                o.actual_yds = Number(row.querySelector('.pi-actual-yds').value);
+                o.invoice = inv;
+            });
+            batchCompleted[key] = true; batchLocked[key] = true;
+            closeCompleteModal(); renderOrders();
+        }
+
+        function cancelCompleteBatch() {
+            const key = document.getElementById('complete-batch-key').value;
+            if (confirm("⚠️ 確定取消完成狀態？這將清除已輸入的實際出貨數據。")) {
+                batchCompleted[key] = false;
+                originalOrders.filter(o => o.batchKey === key).forEach(o => {
+                    delete o.actual_kg;
+                    delete o.actual_yds;
+                    delete o.invoice;
+                });
+                closeCompleteModal();
+                renderOrders();
+            }
+        }
+
+        function handleTrash(ev) {
+            ev.preventDefault();
+            const type = ev.dataTransfer.getData("type");
+            const val = ev.dataTransfer.getData("val");
+            const bin = document.getElementById('trash-bin');
+            bin.classList.remove('bg-rose-600', 'text-white', 'border-rose-600');
+
+            if (type === "pi") {
+                const o = originalOrders.find(x => x.id === val);
+                if (o && confirm(`🗑️ 確定要永久刪除訂單 [${o.pi}] 嗎？`)) {
+                    originalOrders = originalOrders.filter(x => x.id !== val);
+                    renderOrders();
+                }
+            } else if (type === "batch") {
+                if (confirm(`🗑️ 確定要刪除整組批次內的所有訂單嗎？`)) {
+                    originalOrders = originalOrders.filter(o => o.batchKey !== val);
+                    renderOrders();
+                }
+            }
+        }
+
+        function syncBatchTotals() {
+            let k = 0, y = 0;
+            document.querySelectorAll('.complete-pi-row').forEach(r => {
+                k += Number(r.querySelector('.pi-actual-kg').value || 0);
+                y += Number(r.querySelector('.pi-actual-yds').value || 0);
+            });
+            document.getElementById('actual-kg-input').value = k;
+            document.getElementById('actual-yds-input').value = y;
+        }
+
+        function updateStats(activeOrders) {
+            document.querySelectorAll('.week-section').forEach((ws, weekIdx) => {
+                const dates = Array.from(ws.querySelectorAll('.day-column')).map(dt => dt.querySelector('.drop-target').dataset.date);
+                const weekOrders = activeOrders.filter(o => dates.includes(o.date));
+                const stats = {
+                    totalKg: 0,
+                    shippedKg: 0,
+                    lockedKg: 0,
+                    pendingKg: 0,
+                    shippedCount: 0,
+                    lockedCount: 0,
+                    pendingCount: 0,
+                    teams: {}
+                };
+
+                weekOrders.forEach(o => {
+                    const currentKg = o.actual_kg || o.kg;
+                    stats.totalKg += currentKg;
+
+                    if (batchCompleted[o.batchKey]) {
+                        stats.shippedKg += currentKg;
+                        stats.shippedCount++;
+                    } else if (batchLocked[o.batchKey]) {
+                        stats.lockedKg += currentKg;
+                        stats.lockedCount++;
+                    } else {
+                        stats.pendingKg += currentKg;
+                        stats.pendingCount++;
+                    }
+
+                    if (!stats.teams[o.team]) stats.teams[o.team] = { kg: 0, fcs: {} };
+                    stats.teams[o.team].kg += currentKg;
+                    if (!stats.teams[o.team].fcs[o.factory]) stats.teams[o.team].fcs[o.factory] = { kg: 0 };
+                    stats.teams[o.team].fcs[o.factory].kg += currentKg;
+                });
+
+                const rate = stats.totalKg > 0 ? ((stats.shippedKg / stats.totalKg) * 100).toFixed(1) : 0;
+                ws.querySelector('.sticky-sum').innerHTML = `
+                    <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm mb-4">
+                        <div class="flex justify-between items-center mb-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                            <span>W${weekIdx + 1} SUMMARY</span>
+                            <div class="flex gap-1.5">
+                                <button onclick='exportWeek(${weekIdx + 1}, ${JSON.stringify(weekOrders)})' class="bg-indigo-50 text-indigo-600 px-2.5 py-1 rounded-lg hover:bg-indigo-100 transition">週報表</button>
+                                <button onclick='exportWeeklyBatch(${weekIdx + 1}, ${JSON.stringify(weekOrders)})' class="bg-emerald-50 text-emerald-600 px-2.5 py-1 rounded-lg hover:bg-emerald-100 transition">批次表</button>
+                            </div>
+                        </div>
+                        <div class="mb-4">
+                            <p class="text-xs font-bold text-slate-400 mb-1">WEEKLY TOTAL WEIGHT</p>
+                            <p class="text-3xl font-black text-slate-800">${stats.totalKg.toLocaleString()} <span class="text-sm font-normal text-slate-400">kg</span></p>
+                        </div>
+                        <div class="grid grid-cols-3 gap-1 py-4 border-y border-slate-50 my-4">
+                            <div>
+                                <p class="text-[8px] font-black text-slate-400 uppercase leading-tight">Shipped<br>已出貨</p>
+                                <p class="text-xs font-black text-emerald-600 mt-1">${stats.shippedKg.toLocaleString()}<small>kg</small></p>
+                                <p class="text-[9px] font-bold text-slate-300">${stats.shippedCount} 單</p>
+                            </div>
+                            <div>
+                                <p class="text-[8px] font-black text-slate-400 uppercase leading-tight">Locked<br>已鎖定</p>
+                                <p class="text-xs font-black text-rose-500 mt-1">${stats.lockedKg.toLocaleString()}<small>kg</small></p>
+                                <p class="text-[9px] font-bold text-slate-300">${stats.lockedCount} 單</p>
+                            </div>
+                            <div>
+                                <p class="text-[8px] font-black text-slate-400 uppercase leading-tight">Pending<br>未鎖定</p>
+                                <p class="text-xs font-black text-amber-500 mt-1">${stats.pendingKg.toLocaleString()}<small>kg</small></p>
+                                <p class="text-[9px] font-bold text-slate-300">${stats.pendingCount} 單</p>
+                            </div>
+                        </div>
+                        <div class="flex justify-between items-end mb-1.5">
+                            <span class="text-[10px] font-black text-indigo-600 uppercase">Execution Rate</span>
+                            <span class="text-lg font-black text-indigo-600">${rate}%</span>
+                        </div>
+                        <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden shadow-inner">
+                            <div class="bg-gradient-to-r from-indigo-500 to-indigo-600 h-full transition-all duration-1000 ease-out" style="width: ${rate}%"></div>
+                        </div>
+                    </div>
+                    ${Object.keys(stats.teams).sort().map(team => `
+                        <div class="summary-team-card shadow-sm hover:border-indigo-200 transition">
+                            <div class="summary-team-header" onclick="toggleSumTeam('w${weekIdx}_${team}')">
+                                <span class="text-[11px] font-black text-slate-700 uppercase tracking-wider">${team} TEAM</span>
+                                <div class="text-[12px] font-black text-slate-900">${stats.teams[team].kg.toLocaleString()} <small class="text-slate-400 font-normal">kg</small></div>
+                            </div>
+                            <div class="${summaryStates[`w${weekIdx}_${team}`] ? 'block' : 'hidden'} px-3 pb-3 pt-1 border-t border-slate-50 text-[10px]">
+                                ${Object.entries(stats.teams[team].fcs).map(([f, v]) => `
+                                    <div class="flex justify-between mt-2 text-slate-500 font-medium">
+                                        <span>${f}</span>
+                                        <b class="text-slate-700 font-bold">${v.kg.toLocaleString()} kg</b>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        </div>
+                    `).join('')}
+                `;
+
+                dates.forEach(date => {
+                    const dayOrders = weekOrders.filter(o => o.date === date);
+                    const dayKg = dayOrders.reduce((s, o) => s + (o.actual_kg || o.kg), 0);
+                    const el = ws.querySelector(`[data-date="${date}"]`).parentElement.querySelector('.day-val');
+                    el.innerHTML = dayKg > 0 ? `<div class="text-slate-400 text-[9px] px-1">${dayKg.toLocaleString()}kg (${dayOrders.length})</div>` : '';
+                });
+            });
+        }
+
+        function setupCalendar() {
+            const main = document.getElementById('main-scheduler');
+            main.innerHTML = "";
+
+            if (originalOrders.length === 0) {
+                main.innerHTML = `<div id="empty-import-zone" 
+                    class="py-20 text-center border-2 border-dashed border-slate-200 rounded-3xl text-slate-400 font-black transition-all">
+                    📥 目前暫無排程資料，請點擊上方「匯入資料」按鈕，或拖曳檔案至此區域開始。
+                </div>`;
+                setupEmptyDropZone();
+                return;
+            }
+
+            const dates = originalOrders.map(o => new Date(o.date)).filter(d => !isNaN(d));
+            const minD = new Date(Math.min(...dates));
+            const maxD = new Date(Math.max(...dates));
+
+            // 最早 PI 的週一 往前抓兩週
+            let s = new Date(minD);
+            let day = s.getDay() || 7; // 1-7
+            s.setDate(s.getDate() - (day - 1) - 14);
+            let startDate = s;
+
+            // 最晚 PI 的週日 往後抓兩週
+            let e = new Date(maxD);
+            let dayEnd = e.getDay() || 7;
+            e.setDate(e.getDate() + (7 - dayEnd) + 14);
+
+            const diff = e - startDate;
+            let weeks = Math.ceil(diff / (7 * 24 * 60 * 60 * 1000));
+
+            // 防止無限大或異常，至少給予緩衝
+            if (weeks < 1) weeks = 1;
+
+            const d = new Date(startDate);
+            for (let w = 1; w <= weeks; w++) {
+                let section = document.createElement('section'); section.className = 'week-section';
+                section.innerHTML = `<div class="days-grid" id="grid-w${w}"></div><div class="sticky-sum" id="sum-w${w}"></div>`;
+                main.appendChild(section);
+                let grid = document.getElementById(`grid-w${w}`);
+                for (let i = 0; i < 7; i++) {
+                    const dStr = d.toISOString().split('T')[0];
+                    grid.innerHTML += `<div class="day-column"><div class="p-2 border-b bg-slate-50 text-[10px] font-bold text-slate-400 flex justify-between"><span>${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][i]}</span><span>${d.getMonth() + 1}/${d.getDate()}</span></div><div class="drop-target" data-date="${dStr}" ondragover="event.preventDefault(); this.classList.add('drop-over')" ondragleave="this.classList.remove('drop-over')" ondrop="handleDrop(event)"></div><div class="p-1 day-val text-right"></div></div>`;
+                    d.setDate(d.getDate() + 1);
+                }
+            }
+        }
+
+        function getShipmentStatus(o) {
+            if (batchCompleted[o.batchKey]) return "已出貨";
+            if (batchLocked[o.batchKey]) return "已鎖定未出貨";
+            return "未鎖定";
+        }
+
+        function exportWeek(idx, ords) {
+            const data = ords.map(o => ({
+                'PI': o.pi,
+                'PO': o.po,
+                '組別': o.team.toUpperCase(),
+                '交期': o.original_deadline,
+                '出貨數量kg': o.actual_kg || o.kg,
+                '出貨數量y': o.actual_yds || o.yard,
+                '出貨地': o.factory,
+                '出貨方式': o.shipment_type.toUpperCase(),
+                '出貨規則': o.arrangement || '每日',
+                '出貨狀態': getShipmentStatus(o),
+                '實際出貨日': o.date
+            }));
+            const ws = XLSX.utils.json_to_sheet(data);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Weekly Report");
+            XLSX.writeFile(wb, `Weekly_Export_W${idx}.xlsx`);
+        }
+
+        function exportFilteredOnly() {
+            const teamF = document.getElementById('filter-team').value;
+            const factoryF = document.getElementById('filter-factory').value;
+            const modeF = document.getElementById('filter-mode').value;
+            const data = originalOrders
+                .filter(o => (teamF === 'all' || o.team === teamF) && (factoryF === 'all' || o.factory === factoryF) && (modeF === 'all' || o.shipment_type === modeF))
+                .map(o => ({
+                    'PI': o.pi,
+                    'PO': o.po,
+                    '組別': o.team.toUpperCase(),
+                    '交期': o.original_deadline,
+                    '出貨數量kg': o.actual_kg || o.kg,
+                    '出貨數量y': o.actual_yds || o.yard,
+                    '出貨地': o.factory,
+                    '出貨方式': o.shipment_type.toUpperCase(),
+                    '出貨規則': o.arrangement || '每日',
+                    '出貨狀態': getShipmentStatus(o),
+                    '實際出貨日': o.date
+                }));
+            const ws = XLSX.utils.json_to_sheet(data);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Filtered Data");
+            XLSX.writeFile(wb, "Filtered_Shipping_Plan.xlsx");
+        }
+
+        function exportAll() {
+            const data = originalOrders.map(o => ({
+                'PI': o.pi,
+                'PO': o.po,
+                '組別': o.team.toUpperCase(),
+                '交期': o.original_deadline,
+                '出貨數量kg': o.actual_kg || o.kg,
+                '出貨數量y': o.actual_yds || o.yard,
+                '出貨地': o.factory,
+                '出貨方式': o.shipment_type.toUpperCase(),
+                '出貨規則': o.arrangement || '每日',
+                '出貨狀態': getShipmentStatus(o),
+                '實際出貨日': o.date
+            }));
+            const ws = XLSX.utils.json_to_sheet(data);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Full Database Backup");
+            XLSX.writeFile(wb, `Shipping_Database_Backup_${new Date().toISOString().split('T')[0]}.xlsx`);
+        }
+
+        function exportWeeklyBatch(weekIdx, weekOrders) {
+            const batchGroups = {}; weekOrders.forEach(o => { if (!batchGroups[o.batchKey]) batchGroups[o.batchKey] = []; batchGroups[o.batchKey].push(o); });
+            const finalRows = [], headerPositions = [], totalRowPositions = [];
+            Object.keys(batchGroups).sort().forEach(key => {
+                const pis = batchGroups[key]; const [date, factory, ship, team] = key.split('_');
+                headerPositions.push(finalRows.length);
+                finalRows.push({ 'PI Number': `【Shipping Notice】 Team: ${team.toUpperCase()}`, 'PO Number': `Date: ${date}`, 'KG': `By ${ship.toUpperCase()} `, 'YDS': `Ship to ${factory}` });
+                finalRows.push({ 'PI Number': 'PI Number', 'PO Number': 'PO Number', 'KG': 'KG', 'YDS': 'YDS' });
+                pis.forEach(o => finalRows.push({ 'PI Number': o.pi, 'PO Number': o.po, 'KG': Number(o.kg), 'YDS': Number(o.yard) }));
+                totalRowPositions.push(finalRows.length);
+                finalRows.push({ 'PI Number': 'Total', 'PO Number': '', 'KG': pis.reduce((s, o) => s + Number(o.kg), 0), 'YDS': pis.reduce((s, o) => s + Number(o.yard), 0) });
+                finalRows.push({});
+            });
+            const ws = XLSX.utils.json_to_sheet(finalRows, { skipHeader: true });
+            headerPositions.forEach(r => ['A', 'B', 'C', 'D'].forEach(c => { if (ws[c + (r + 1)]) ws[c + (r + 1)].s = { fill: { fgColor: { rgb: "CCE5FF" } }, font: { bold: true } }; }));
+            const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, `Week_${weekIdx}`); XLSX.writeFile(wb, `Batch_Report_W${weekIdx}.xlsx`);
+        }
+
+        function sendBatchEmail(batchKey, type) {
+            const batchPIs = originalOrders.filter(o => o.batchKey === batchKey);
+            const [date, factory, shipType, team] = batchKey.split('_');
+            const totalKg = batchPIs.reduce((sum, o) => sum + (o.actual_kg || o.kg), 0).toLocaleString();
+            const totalY = batchPIs.reduce((sum, o) => sum + (o.actual_yds || o.yard), 0).toLocaleString();
+
+            const title = type === 'customer' ? '【Shipping Advice】' : '【Booking Request】';
+            const color = type === 'customer' ? '#4f46e5' : '#d97706';
+
+            let rowsHtml = batchPIs.map(o => `
+                <tr style="border-bottom: 1px solid #f1f5f9;">
+                    <td style="padding: 12px; font-weight: bold; color: #334155;">${o.pi}</td>
+                    <td style="padding: 12px; color: #64748b;">${o.po}</td>
+                    <td align="right" style="padding: 12px; font-weight: 800; color: #1e293b;">${(o.actual_kg || o.kg).toLocaleString()} <small style="color:#94a3b8; font-weight:normal;">kg</small></td>
+                    <td align="right" style="padding: 12px; font-weight: 800; color: #1e293b;">${(o.actual_yds || o.yard).toLocaleString()} <small style="color:#94a3b8; font-weight:normal;">y</small></td>
+                </tr>
+            `).join('');
+
+            const emailTemplate = `
+                <div style="font-family: 'Inter', system-ui, sans-serif; max-width: 600px; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden; background: #ffffff;">
+                    <div style="background: ${color}; padding: 24px; color: #ffffff;">
+                        <p style="margin: 0; font-size: 10px; font-weight: 900; letter-spacing: 2px; opacity: 0.8; text-transform: uppercase;">Official Notification</p>
+                        <h2 style="margin: 8px 0 0 0; font-size: 24px; font-weight: 900;">${title}</h2>
+                    </div>
+                    <div style="padding: 24px;">
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; padding: 16px; background: #f8fafc; border-radius: 12px;">
+                            <div style="margin-bottom: 8px;"><span style="font-size: 10px; font-weight: 800; color: #94a3b8; text-transform: uppercase; display: block;">ETD Date</span><b style="font-size: 14px; color: #1e293b;">${date}</b></div>
+                            <div><span style="font-size: 10px; font-weight: 800; color: #94a3b8; text-transform: uppercase; display: block;">Shipment Type</span><b style="font-size: 14px; color: #1e293b;">${shipType.toUpperCase()}</b></div>
+                            <div style="margin-top: 8px;"><span style="font-size: 10px; font-weight: 800; color: #94a3b8; text-transform: uppercase; display: block;">Departure</span><b style="font-size: 14px; color: #1e293b;">${factory}</b></div>
+                            <div style="margin-top: 8px;"><span style="font-size: 10px; font-weight: 800; color: #94a3b8; text-transform: uppercase; display: block;">Handling Team</span><b style="font-size: 14px; color: #4f46e5;">TEAM ${team.toUpperCase()}</b></div>
+                        </div>
+                        <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+                            <thead>
+                                <tr style="background: #f1f5f9; text-align: left;">
+                                    <th style="padding: 12px; color: #475569; font-weight: 800; border-radius: 8px 0 0 8px;">PI NUMBER</th>
+                                    <th style="padding: 12px; color: #475569; font-weight: 800;">ORDER REF</th>
+                                    <th align="right" style="padding: 12px; color: #475569; font-weight: 800;">WEIGHT</th>
+                                    <th align="right" style="padding: 12px; color: #475569; font-weight: 800; border-radius: 0 8px 8px 0;">YARDS</th>
+                                </tr>
+                            </thead>
+                            <tbody>${rowsHtml}</tbody>
+                            <tfoot>
+                                <tr>
+                                    <td colspan="2" style="padding: 20px 12px; font-weight: 900; color: #1e293b; font-size: 16px;">TOTAL BATCH</td>
+                                    <td align="right" style="padding: 20px 12px; font-weight: 900; color: ${color}; font-size: 18px;">${totalKg} <small style="font-size: 10px; color: #94a3b8;">KG</small></td>
+                                    <td align="right" style="padding: 20px 12px; font-weight: 900; color: ${color}; font-size: 18px;">${totalY} <small style="font-size: 10px; color: #94a3b8;">Y</small></td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                        <div style="margin-top: 24px; padding-top: 24px; border-top: 1px solid #f1f5f9; text-align: center;">
+                            <p style="font-size: 11px; color: #94a3b8; margin: 0;">This is an automated shipping notification for reference only.</p>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            const blob = new Blob([emailTemplate], { type: 'text/html' });
+            navigator.clipboard.write([
+                new ClipboardItem({
+                    'text/html': blob,
+                    'text/plain': new Blob([emailTemplate.replace(/<[^>]*>?/gm, '')], { type: 'text/plain' })
+                })
+            ]).then(() => {
+                const toast = document.createElement('div');
+                toast.innerHTML = `<div class="fixed bottom-10 left-1/2 -translate-x-1/2 bg-slate-800 text-white px-6 py-3 rounded-2xl font-bold shadow-2xl z-[100] animate-bounce">✨ 郵件內容 (HTML格式) 已複製到剪貼簿！</div>`;
+                document.body.appendChild(toast);
+                setTimeout(() => toast.remove(), 3000);
+            });
+        }
+
+        function lookupPIForBalance() {
+            const pi = document.getElementById('balance-pi-input').value.trim();
+            const infoDiv = document.getElementById('balance-pi-info');
+            const o = originalOrders.find(x => x.pi === pi || x.pi.startsWith(pi + "-尾數"));
+            if (o) {
+                infoDiv.innerText = `✅ 找到對應訂單: ${o.po} (${o.team.toUpperCase()})`;
+                infoDiv.classList.remove('hidden');
+                document.getElementById('balance-po-input').value = o.po;
+                document.getElementById('balance-team-input').value = o.team;
+                document.getElementById('balance-factory-input').value = o.factory;
+                document.getElementById('balance-ship-input').value = o.shipment_type;
+                document.getElementById('balance-original-deadline-input').value = o.original_deadline;
+                document.getElementById('balance-ref-date').value = o.date;
+            } else {
+                infoDiv.innerText = `❌ 找不到此 PI`;
+                infoDiv.classList.remove('hidden');
+                infoDiv.classList.replace('text-teal-600', 'text-rose-600');
+                infoDiv.classList.replace('bg-teal-50', 'bg-rose-50');
+            }
+        }
+
+        function submitBalance() {
+            const piBase = document.getElementById('balance-pi-input').value.trim();
+            const kg = Number(document.getElementById('balance-kg-input').value);
+            const yds = Number(document.getElementById('balance-yds-input').value);
+            const newDate = document.getElementById('balance-date-input').value;
+            const refDateStr = document.getElementById('balance-ref-date').value;
+
+            if (!piBase) return alert("請輸入 PI");
+            if (!kg || !yds || !newDate) return alert("⚠️ 請填寫完整的 KG、YDS 以及新的出貨日期");
+
+            // 檢查日期範圍 (+/- 30天)
+            if (refDateStr) {
+                const diffDays = Math.abs((new Date(newDate) - new Date(refDateStr)) / (1000 * 60 * 60 * 24));
+                if (diffDays > 30) return alert("⚠️ 錯誤：新的出貨日期不可距離原本出貨日超過 30 天 (一個月)");
+            }
+
+            // 重要：計算現有尾數數量...
+            const sameBaseOrders = originalOrders.filter(o => o.pi.includes(piBase + "-尾數"));
+            let finalPiName = piBase + "-尾數";
+            if (sameBaseOrders.length > 0) {
+                finalPiName = piBase + "-尾數-" + (sameBaseOrders.length + 1);
+            }
+
+            const n = {
+                id: 'O' + Date.now(),
+                pi: finalPiName,
+                po: document.getElementById('balance-po-input').value,
+                kg: kg,
+                yard: yds,
+                factory: document.getElementById('balance-factory-input').value,
+                team: document.getElementById('balance-team-input').value,
+                shipment_type: document.getElementById('balance-ship-input').value,
+                original_deadline: document.getElementById('balance-original-deadline-input').value,
+                date: newDate,
+                arrangement: '每日',
+                note: document.getElementById('balance-note-input').value,
+                isExpanded: false
+            };
+
+            originalOrders.push(n);
+            setupCalendar(); // 自動延伸日期區間
+            closeBalanceModal();
+            renderOrders();
+
+            // 小提示
+            const toast = document.createElement('div');
+            toast.className = "fixed top-10 left-1/2 -translate-x-1/2 bg-teal-600 text-white px-8 py-4 rounded-2xl font-black shadow-2xl z-[100] animate-bounce";
+            toast.innerText = `🚀 已成功建立尾數：${finalPiName}`;
+            document.body.appendChild(toast);
+            setTimeout(() => toast.remove(), 3000);
+        }
+
+        function updateBatchShipmentType(k, t) { originalOrders.filter(o => o.batchKey === k).forEach(o => { o.shipment_type = t; o.batchKey = `${o.date}_${o.factory}_${o.shipment_type}_${o.team}`; }); renderOrders(); }
+        function updatePIShipmentType(id, t) { const o = originalOrders.find(x => x.id === id); o.shipment_type = t; o.batchKey = `${o.date}_${o.factory}_${o.shipment_type}_${o.team}`; renderOrders(); }
+        function toggleBatch(k) {
+            const isNowOpen = !batchStates[k];
+            batchStates = {};
+            if (isNowOpen) batchStates[k] = true;
+            renderOrders();
+        }
+        function togglePI(id) { originalOrders.forEach(o => o.isExpanded = (o.id === id ? !o.isExpanded : false)); renderOrders(); }
+        function toggleLockBatch(k) { batchLocked[k] = !batchLocked[k]; renderOrders(); }
+        function toggleSumTeam(k) { summaryStates[k] = !summaryStates[k]; renderOrders(); }
+
+        function locateOrder() {
+            const val = document.getElementById('search-input').value.trim().toLowerCase();
+            if (!val) return;
+            const target = originalOrders.find(o => o.pi.toLowerCase().includes(val) || o.po.toLowerCase().includes(val));
+            if (target) {
+                batchStates = {}; // close others
+                batchStates[target.batchKey] = true;
+                originalOrders.forEach(o => o.isExpanded = (o.id === target.id));
+                renderOrders();
+                setTimeout(() => {
+                    const el = document.getElementById(`PI_ITEM_${target.id}`);
+                    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    el.classList.add('bg-amber-100');
+                    setTimeout(() => el.classList.remove('bg-amber-100'), 2000);
+                }, 200);
+            } else {
+                alert("找不到對應的 PI/PO");
+            }
+        }
+
+        function handleFiles(files) {
+            if (!files || files.length === 0) return;
+            const file = files[0];
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const bdata = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(bdata, { type: 'array', cellDates: true, dateNF: 'yyyy-mm-dd' });
+                const sheet = workbook.Sheets[workbook.SheetNames[0]];
+
+                // 使用 header: 1 取得二維陣列，這是最穩定識別欄位的方式
+                const rawRows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, dateNF: "yyyy-mm-dd" });
+                if (rawRows.length < 2) return alert("檔案內容不足");
+
+                // 處理表頭：轉為小寫並清理空格
+                const header = rawRows[0].map(h => String(h || "").replace(/^\uFEFF/g, "").trim().toLowerCase());
+
+                // 欄位索引搜尋
+                const getIdx = (keys) => {
+                    for (let k of keys) {
+                        const idx = header.findIndex(h => h === k.toLowerCase() || h.includes(k.toLowerCase()));
+                        if (idx !== -1) return idx;
+                    }
+                    return -1;
+                };
+
+                const idxPI = getIdx(['pi', '單號']), idxPO = getIdx(['po', '訂單']);
+                const idxTeam = getIdx(['組別', 'team']), idxDeadline = getIdx(['交期', 'deadline']);
+                const idxKg = getIdx(['出貨數量kg', 'kg', '重量']), idxY = getIdx(['出貨數量y', 'y', 'yds', '碼數']);
+                const idxFC = getIdx(['出貨地', 'factory', '廠區']), idxMode = getIdx(['出貨方式', 'mode', '方式']);
+                const idxRule = getIdx(['出貨規則', 'rule', '規則']), idxStatus = getIdx(['出貨狀態', 'status', '狀態']);
+                const idxActualDate = getIdx(['實際出貨日', 'actual date', '實際日']), idxInv = getIdx(['提單', 'invoice']);
+
+                // 重置所有批次狀態
+                batchCompleted = {}; batchLocked = {};
+
+                const newOrders = [];
+                for (let i = 1; i < rawRows.length; i++) {
+                    const r = rawRows[i];
+                    if (!r || r.length === 0) continue;
+
+                    const getVal = (idx) => (idx !== -1 && r[idx] !== undefined) ? String(r[idx]).trim() : "";
+
+                    const pi = getVal(idxPI), po = getVal(idxPO);
+                    if (!pi && !po) continue; // 跳過空行
+
+                    const team = getVal(idxTeam) || 'T';
+                    const deadline = getVal(idxDeadline) || new Date().toISOString().split('T')[0];
+                    const kg = Number(getVal(idxKg) || 0);
+                    const yard = Number(getVal(idxY) || 0);
+                    const factory = getVal(idxFC) || '越南-A廠';
+                    const mode = (getVal(idxMode) || 'sea').toLowerCase();
+                    const rule = getVal(idxRule) || '每日';
+                    const status = getVal(idxStatus) || '未鎖定';
+                    const actualDateCol = getVal(idxActualDate) || deadline;
+                    const inv = getVal(idxInv);
+
+                    let ord = {
+                        id: 'O' + Date.now() + i,
+                        team: team, pi: pi, po: po,
+                        kg: kg, yard: yard,
+                        factory: factory,
+                        original_deadline: deadline,
+                        date: deadline,
+                        shipment_type: mode,
+                        arrangement: rule,
+                        isExpanded: false,
+                        invoice: inv
+                    };
+
+                    if (status === "已出貨" || status === "已鎖定未出貨") {
+                        ord.date = actualDateCol;
+                    } else {
+                        ord.date = getArrangedDate(deadline, rule);
+                    }
+
+                    const key = `${ord.date}_${ord.factory}_${ord.shipment_type}_${ord.team}`;
+                    ord.batchKey = key;
+
+                    if (status === "已出貨") {
+                        batchCompleted[key] = true; batchLocked[key] = true;
+                        ord.actual_kg = kg; ord.actual_yds = yard;
+                    } else if (status === "已鎖定未出貨") {
+                        batchLocked[key] = true;
+                    }
+                    newOrders.push(ord);
+                }
+
+                originalOrders = newOrders;
+                setupCalendar();
+                renderOrders();
+                alert(`成功載入 ${newOrders.length} 筆訂單！`);
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function setupEmptyDropZone() {
+            const dropArea = document.getElementById('empty-import-zone');
+            if (!dropArea) return;
+
+            dropArea.addEventListener('dragover', (e) => {
+                e.preventDefault(); e.stopPropagation();
+                dropArea.classList.add('bg-amber-50', 'border-amber-300', 'text-amber-600');
+            });
+            dropArea.addEventListener('dragleave', (e) => {
+                e.preventDefault(); e.stopPropagation();
+                dropArea.classList.remove('bg-amber-50', 'border-amber-300', 'text-amber-600');
+            });
+            dropArea.addEventListener('drop', (e) => {
+                e.preventDefault(); e.stopPropagation();
+                dropArea.classList.remove('bg-amber-50', 'border-amber-300', 'text-amber-600');
+                if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                    handleFiles(e.dataTransfer.files);
+                }
+            });
+        }
+
+        function setupDragDrop() {
+            // 這個函數現在保留提供其他可能的掛載
+        }
+
+        function startDrag(ev, t, v) { ev.dataTransfer.setData("type", t); ev.dataTransfer.setData("val", v); }
+        function closeCompleteModal() { document.getElementById('complete-modal').classList.replace('flex', 'hidden'); }
+        function closeBalanceModal() { document.getElementById('balance-modal').classList.replace('flex', 'hidden'); }
+        function openBalanceModal() { document.getElementById('balance-modal').classList.replace('hidden', 'flex'); }
+
+        (function init() {
+            //generateData(); 
+            setupCalendar();
+            setupDragDrop();
+            renderOrders();
+        })();
+    </script>
+</body>
+
+</html>

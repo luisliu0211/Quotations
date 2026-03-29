@@ -1,0 +1,67 @@
+JSON 層級 (Key)	Excel 欄位名稱 (Header)	備註 / 格式範例
+[metadata]		
+.quote_id	報價ID	
+.quote_type	報價類型	預設為 newQuote
+.dates.created	建立日期	yyyy-MM-dd
+.dates.valid_until	報價期限	
+[client]		
+.name	客戶ID	例如：048E
+.brand	客戶名稱	例如：Columbia Sports
+.group	組別	
+.fabric_code	布號	
+.card_no	卡號	
+.fabric_name	品名	
+[specifications]		
+.actual.width_inch	幅寬	
+.actual.gsm	克重	
+.actual.yard_weight_g	碼重	
+.actual.composition_text	成分	
+.requirement.width_inch	需求幅寬	
+.requirement.gsm	需求克重	
+.requirement.yard_weight_g	需求碼重	
+.requirement.composition_text	指定成分	
+[yarn_analysis]	(1~5 循環)	
+.items[i].master_id	i.紗支ID	i 為 1 到 5
+.items[i].spec	i.紗支名稱	
+.items[i].ratio_percent	i.比例	
+.items[i].cost_contribution_kg	i.成本	
+.items[i].quote_snapshot.original_price	i.報價規格	需包含底線，如 VN_台塑_NTD105_20260301
+.items[i].quote_snapshot.price	i.單價	大表上的數值
+.items[i].quote_snapshot.note	i.紗支報價備註	
+.items[i].note	i.紗支備註	
+[production]		
+.machine.machine_id	機台規格	取 / 前面部分
+.machine.specification	機台規格	取 / 後面部分
+.machine.density.warp	經密	
+.machine.density.weft	緯密	
+.machine.daily_capacity_kg	日產量	
+.fees.knitting_ntd_kg	織造工繳	
+.fees.yarn_total_cost_kg	紗支總成本	
+.fees.greige_total_cost_kg	胚布成本	
+.note	機台備註	
+[finishing]		
+.process_flow.standard	加工工序	以 ,  (逗號+空白) 隔開
+.process_flow.special	特殊加工	以 ,  (逗號+空白) 隔開
+.fees.base_dyeing_ntd_kg	一般染色工繳	
+.fees.special_dyeing_ntd_kg	特殊染色工繳	
+.fees.loss_percent	染整總損耗(%)	
+.dyeing_total_cost_kg	染整總成本(NTD/KG)	
+.special_process_type	特殊後加工	
+.special_process_fee	特殊後加工費用	
+.chemicals_fee	特殊助劑費用	
+.note	染整備註	
+[commercial]		
+.parameters.expenses.admin_fee	行政	
+.parameters.expenses.transport_fee	運輸	
+.parameters.expenses.test_fee	測試	
+.parameters.exchange_rate	美金匯率	
+.parameters.currency	報價幣別	
+.parameters.profit_margin_percent	利潤%	
+.parameters.trade_term	貿易條件	
+.costing.cost_price_ntd_kg	(NTD/KG)	
+.costing.cost_price_ntd_yard	(NTD/Y)	
+.costing.cost_price_usd_kg	(USD/KG)	
+.costing.cost_price_usd_yard	(USD/Y)	
+.offering.quoted_price_yard	USD/Y	
+.offering.quoted_price_meter	USD/M	
+.note	業務備註	
